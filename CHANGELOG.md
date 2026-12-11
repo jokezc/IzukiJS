@@ -9,6 +9,11 @@
 
 ### 新增
 
+- 脚本新增 `images.fingerprint(regions)` 与 `images.hammingDistance(a, b)`：一次截图为多个区域计算 64 位稀疏均值哈希，
+  画面未变化时可跳过 OCR / 找图。
+- `images.findImage` / `images.findAllImages` 新增可选 `options`：`preprocess`（raw / gray / binary）、`baseWidth`
+  （按短边比例缩放模板并缓存）与 `coarse`（0.75 倍粗搜后全尺寸复核）；不传时行为不变。
+
 ### 变更
 
 - 构建：`compileSdk` 升到 37.1（Compose 1.13 / BOM 2026.11.01 的 AAR 元数据要求），

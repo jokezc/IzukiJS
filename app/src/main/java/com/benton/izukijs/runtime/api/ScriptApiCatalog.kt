@@ -133,7 +133,7 @@ object ScriptApiCatalog {
                 "recognize(", "recognizeAll(", "recognizeIn(", "recognizeAllIn(", "compare(",
                 "findImage(", "findAllImages(", "findColor(", "findAllColors(",
                 "findColorRegions(", "findColorRegionsInRaw(", "findColorInRaw(",
-                "saveTemplate(", "available(",
+                "saveTemplate(", "fingerprint(", "hammingDistance(", "available(",
             ),
         ),
         Entry(
