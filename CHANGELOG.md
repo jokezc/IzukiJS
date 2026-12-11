@@ -9,6 +9,7 @@
 
 ### 新增
 
+- 脚本新增 `device.fontScale()` 与 `device.densityDpi()`，便于脚本在启动时校验字体缩放和屏幕密度。
 - 脚本新增 `performance.now()`：基于 `SystemClock.elapsedRealtimeNanos` 的单调毫秒时钟，以脚本启动为 0，不受改系统时间或网络校时影响。
 - 新增 [docs/REMOTE_API.md](docs/REMOTE_API.md)：设备主动外连的远程控制协议契约，
   覆盖配对鉴权、控制 / 脚本 / 配置 / 文件 / 投屏接口、批量控制与安全模型。

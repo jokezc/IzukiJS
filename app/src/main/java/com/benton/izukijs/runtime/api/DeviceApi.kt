@@ -87,6 +87,14 @@ class DeviceApi(
     @JavascriptInterface
     fun androidVersion(): Int = Build.VERSION.SDK_INT
 
+    /** 系统字体缩放（设置 → 字体大小），1.0 为默认；文字识别 / 模板按字号匹配的脚本可据此校验环境。 */
+    @JavascriptInterface
+    fun fontScale(): Double = context.resources.configuration.fontScale.toDouble()
+
+    /** 主屏像素密度（dpi），取自真实显示指标；虚拟屏激活时仍返回主屏的值。 */
+    @JavascriptInterface
+    fun densityDpi(): Int = realMetrics().densityDpi
+
     @JavascriptInterface
     fun batteryLevel(): Int {
         val manager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
