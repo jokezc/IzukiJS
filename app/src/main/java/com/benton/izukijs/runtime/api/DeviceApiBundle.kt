@@ -2,6 +2,9 @@ package com.benton.izukijs.runtime.api
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.hardware.display.DisplayManager
+import android.util.DisplayMetrics
+import android.view.Display
 import com.benton.izukijs.controller.ControllerManager
 import com.benton.izukijs.controller.accessibility.AccessibilityController
 import com.benton.izukijs.controller.record.RecordingHooks
@@ -23,7 +26,8 @@ import com.benton.izukijs.virtualscreen.VirtualScreenManager
  *
  * 脚本运行时（[com.benton.izukijs.runtime.JsEngine]）与 MCP 服务共用同一套 API 对象，
  * 保证「AI / MCP 操作设备」与脚本行为完全一致。截图统一走「持续录屏优先、控制后端兜底」
- * 的策略，并在截图前后经 [OverlayCoordinator] 临时隐藏悬浮层。
+ * 的策略，并在截图前后经 [OverlayCoordinator] 临时隐藏悬浮层（开启「截图时保留悬浮窗」
+ * 时改为在截图上涂黑悬浮层范围）。
  */
 class DeviceApiBundle(
     val screenshotProvider: () -> Bitmap?,
@@ -75,6 +79,17 @@ class DeviceApiBundle(
         /** 页面切换后的动作补帧会等待新画面，最多等这么久。 */
         private const val FRESH_FRAME_WAIT_MS = 800L
 
+        /** 主屏物理尺寸（含状态栏 / 导航栏，跟随当前方向），用于把悬浮窗范围换算到截图坐标。 */
+        private fun mainDisplaySize(context: Context): Pair<Int, Int>? = runCatching {
+            val display = context.getSystemService(DisplayManager::class.java)
+                ?.getDisplay(Display.DEFAULT_DISPLAY)
+                ?: return@runCatching null
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            display.getRealMetrics(metrics)
+            metrics.widthPixels to metrics.heightPixels
+        }.getOrNull()
+
         fun create(
             context: Context,
             controllers: ControllerManager,
@@ -87,35 +102,44 @@ class DeviceApiBundle(
             isExitRequested: () -> Boolean = { false },
             recordingHooks: RecordingHooks = RecordingHooks(),
         ): DeviceApiBundle {
-            val mainScreenshotProvider: (fresh: Boolean) -> CapturedFrame? = { fresh ->
-                OverlayCoordinator.withoutOverlay {
-                    val projected = screenCapture.captureTagged(
-                        waitForNewFrame = fresh,
-                        waitTimeoutMs = if (fresh) FRESH_FRAME_WAIT_MS else 0L,
-                    )
-                    if (projected != null) {
-                        val bitmap = projected.bitmap
-                        logBus.debug("捕获屏幕 ${bitmap.width}×${bitmap.height} → 持续录屏")
-                        projected
-                    } else {
-                        PerfMetrics.count("capture.screen.fallback")
-                        // 主屏捕获不受虚拟屏 display 定向限制，必要时绕过 controllerFor 的过滤。
-                        val controller = controllers.controllerFor(Capability.SCREENSHOT)
-                            ?: controllers.all().firstOrNull {
-                                !controllers.isDisabled(it.mode) &&
-                                    it.isReady() &&
-                                    Capability.SCREENSHOT in it.capabilities()
-                            }
-                        val shot = controller?.screenshotForDisplay(null)
-                        if (shot != null) {
-                            logBus.debug("捕获屏幕 ${shot.width}×${shot.height} → ${controller.mode.displayName}")
-                        } else {
-                            logBus.warn("捕获屏幕失败：无可用截图后端")
-                        }
-                        // 非持续录屏来源没有帧序号。
-                        shot?.let { CapturedFrame(it, FrameSeqTracker.UNAVAILABLE) }
-                    }
+            // 主屏一帧：优先持续录屏（带帧序号），失败时回退到可截图的控制后端。
+            fun captureMainFrame(fresh: Boolean): CapturedFrame? {
+                val projected = screenCapture.captureTagged(
+                    waitForNewFrame = fresh,
+                    waitTimeoutMs = if (fresh) FRESH_FRAME_WAIT_MS else 0L,
+                )
+                if (projected != null) {
+                    val bitmap = projected.bitmap
+                    logBus.debug("捕获屏幕 ${bitmap.width}×${bitmap.height} → 持续录屏")
+                    return projected
                 }
+                PerfMetrics.count("capture.screen.fallback")
+                // 主屏捕获不受虚拟屏 display 定向限制，必要时绕过 controllerFor 的过滤。
+                val controller = controllers.controllerFor(Capability.SCREENSHOT)
+                    ?: controllers.all().firstOrNull {
+                        !controllers.isDisabled(it.mode) &&
+                            it.isReady() &&
+                            Capability.SCREENSHOT in it.capabilities()
+                    }
+                val shot = controller?.screenshotForDisplay(null)
+                if (shot != null) {
+                    logBus.debug("捕获屏幕 ${shot.width}×${shot.height} → ${controller.mode.displayName}")
+                } else {
+                    logBus.warn("捕获屏幕失败：无可用截图后端")
+                }
+                // 非持续录屏来源没有帧序号。
+                return shot?.let { CapturedFrame(it, FrameSeqTracker.UNAVAILABLE) }
+            }
+            val mainScreenshotProvider: (fresh: Boolean) -> CapturedFrame? = { fresh ->
+                // 保留悬浮窗模式下可能退回隐藏重截，帧序号取最后一次实际捕获的那一帧。
+                var seq = FrameSeqTracker.UNAVAILABLE
+                OverlayCoordinator.captureAvoidingOverlay(
+                    screenSize = { mainDisplaySize(context) },
+                ) {
+                    val frame = captureMainFrame(fresh)
+                    seq = frame?.seq ?: FrameSeqTracker.UNAVAILABLE
+                    frame?.bitmap
+                }?.let { CapturedFrame(it, seq) }
             }
             val rawCaptureProvider: (ScreenTarget, Long, Boolean) -> CapturedFrame? = { source, waitMs, fresh ->
                 val resolved = when (source) {
@@ -263,8 +287,14 @@ private class ProjectionScreenFrames(
         // 录制会话需要观察每次截图（captureObserver），快路径不产生可交出的位图，因此回退。
         if (recordingHooks.captureObserver != null) return null
         if (!projectionIsSource()) return null
-        return OverlayCoordinator.withoutOverlay { screenCapture.readLatestFrame(block) }
-            .also { if (it == null) PerfMetrics.count("capture.screen.read.fallback") }
+        // 「截图时保留悬浮窗」开启时不隐藏：快路径只读像素（指纹），悬浮窗变化至多多触发一次识别，
+        // 而识别走的截图会涂黑悬浮窗区域，不会读到悬浮窗内容。
+        val read = if (OverlayCoordinator.keepVisible) {
+            screenCapture.readLatestFrame(block)
+        } else {
+            OverlayCoordinator.withoutOverlay { screenCapture.readLatestFrame(block) }
+        }
+        return read.also { if (it == null) PerfMetrics.count("capture.screen.read.fallback") }
     }
 
     override fun frameSeq(): Long =
