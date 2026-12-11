@@ -52,6 +52,11 @@
         android:name="android.permission.BLUETOOTH_CONNECT"
         tools:targetApi="s" />
 
+    <!-- 固件刷写用 USB Host；非必需，没有 USB Host 的设备仍可安装。 -->
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="false" />
+
     <application
         android:name=".IzukiApp"
         android:allowBackup="true"
