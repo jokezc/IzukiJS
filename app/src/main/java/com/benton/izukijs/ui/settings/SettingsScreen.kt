@@ -543,6 +543,7 @@ fun SettingsDetailScreen(
     onOpenSetup: () -> Unit = {},
     onOpenMcp: () -> Unit = {},
     onOpenRemote: () -> Unit = {},
+    onOpenFirmwareFlash: () -> Unit = {},
     onOpenRecordingDetail: (String) -> Unit = {},
     onOpenChannelEditor: (String?) -> Unit = {},
 ) {
@@ -573,6 +574,7 @@ fun SettingsDetailScreen(
             SettingsCategory.DEVELOPER -> DeveloperSettings(
                 onBack = onBack,
                 onOpenRemote = onOpenRemote,
+                onOpenFirmwareFlash = onOpenFirmwareFlash,
             )
             SettingsCategory.ABOUT -> AboutSettings()
             null -> Text(
