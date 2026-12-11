@@ -54,7 +54,7 @@ object ScriptApiCatalog {
             kind = Kind.NAMESPACE,
             suggestions = listOf(
                 "width(", "height(", "screenWidth(", "screenHeight(", "rotation(",
-                "model(", "brand(", "androidVersion(", "batteryLevel(",
+                "model(", "brand(", "androidVersion(", "fontScale(", "densityDpi(", "batteryLevel(",
                 "vibrate(", "cancelVibration(",
                 "getMusicVolume(", "setMusicVolume(", "getMusicMaxVolume(",
                 "getNotificationVolume(", "setNotificationVolume(", "getNotificationMaxVolume(",

@@ -150,6 +150,8 @@ gesture([
 | `device.rotation()` | 当前屏幕旋转：0 / 1 / 2 / 3 对应 0° / 90° / 180° / 270°；横竖屏切换后可用它重算坐标 |
 | `device.model()` / `device.brand()` | 机型 / 品牌 |
 | `device.androidVersion()` | SDK 版本号 |
+| `device.fontScale()` | 系统字体缩放，`1.0` 为默认；按字号匹配文字或模板的脚本可用来校验环境 |
+| `device.densityDpi()` | 主屏像素密度（dpi），取自真实显示指标 |
 | `device.batteryLevel()` | 电量百分比 |
 | `device.vibrate(milliseconds)` / `device.cancelVibration()` | 振动 / 取消振动；无马达或被系统拒绝返回 `false` |
 | `device.getMusicVolume()` / `device.setMusicVolume(v)` / `device.getMusicMaxVolume()` | 媒体音量读写（0..max） |
