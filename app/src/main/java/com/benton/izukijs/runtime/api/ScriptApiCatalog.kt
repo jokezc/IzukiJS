@@ -192,7 +192,7 @@ object ScriptApiCatalog {
             need = "floaty",
             suggestions = listOf(
                 "available(", "show(", "update(", "close(", "closeAll(",
-                "actions(", "waitAction(", "status(",
+                "actions(", "waitAction(", "status(", "keepVisibleOnCapture(",
             ),
         ),
         Entry(

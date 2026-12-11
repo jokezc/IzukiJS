@@ -2,6 +2,9 @@ package com.benton.izukijs.runtime.api
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.hardware.display.DisplayManager
+import android.util.DisplayMetrics
+import android.view.Display
 import com.benton.izukijs.controller.ControllerManager
 import com.benton.izukijs.controller.accessibility.AccessibilityController
 import com.benton.izukijs.controller.record.RecordingHooks
@@ -20,7 +23,8 @@ import com.benton.izukijs.virtualscreen.VirtualScreenManager
  *
  * 脚本运行时（[com.benton.izukijs.runtime.JsEngine]）与 MCP 服务共用同一套 API 对象，
  * 保证「AI / MCP 操作设备」与脚本行为完全一致。截图统一走「持续录屏优先、控制后端兜底」
- * 的策略，并在截图前后经 [OverlayCoordinator] 临时隐藏悬浮层。
+ * 的策略，并在截图前后经 [OverlayCoordinator] 临时隐藏悬浮层（开启「截图时保留悬浮窗」
+ * 时改为在截图上涂黑悬浮层范围）。
  */
 class DeviceApiBundle(
     val screenshotProvider: () -> Bitmap?,
@@ -69,6 +73,17 @@ class DeviceApiBundle(
         /** 页面切换后的动作补帧会等待新画面，最多等这么久。 */
         private const val FRESH_FRAME_WAIT_MS = 800L
 
+        /** 主屏物理尺寸（含状态栏 / 导航栏，跟随当前方向），用于把悬浮窗范围换算到截图坐标。 */
+        private fun mainDisplaySize(context: Context): Pair<Int, Int>? = runCatching {
+            val display = context.getSystemService(DisplayManager::class.java)
+                ?.getDisplay(Display.DEFAULT_DISPLAY)
+                ?: return@runCatching null
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            display.getRealMetrics(metrics)
+            metrics.widthPixels to metrics.heightPixels
+        }.getOrNull()
+
         fun create(
             context: Context,
             controllers: ControllerManager,
@@ -82,7 +97,9 @@ class DeviceApiBundle(
             recordingHooks: RecordingHooks = RecordingHooks(),
         ): DeviceApiBundle {
             val mainScreenshotProvider: (fresh: Boolean) -> Bitmap? = { fresh ->
-                OverlayCoordinator.withoutOverlay {
+                OverlayCoordinator.captureAvoidingOverlay(
+                    screenSize = { mainDisplaySize(context) },
+                ) {
                     val projected = screenCapture.capture(
                         waitForNewFrame = fresh,
                         waitTimeoutMs = if (fresh) FRESH_FRAME_WAIT_MS else 0L,

@@ -331,7 +331,8 @@ emitter.unregister();
 
 需要「悬浮窗」权限；使用 `// @need floaty` 时才会暴露。悬浮窗复用脚本前台服务保活，
 脚本停止或新 run 启动时会自动清理旧窗口。截图 / 触摸注入前会经 `OverlayCoordinator`
-临时隐藏。
+临时隐藏；若在「设置 → 悬浮窗与虚拟屏」开启「截图时保留悬浮窗（不闪烁）」，则截图不再隐藏，
+而是把窗口区域在截图中涂黑（窗口正下方的内容无法识别），触摸只有落在窗口上时才隐藏。
 
 | 方法 | 说明 |
 |---|---|
@@ -342,6 +343,7 @@ emitter.unregister();
 | `floaty.actions(id)` | 取出按钮 / 开关动作队列 |
 | `floaty.waitAction(id, timeoutMs=10000)` | 阻塞等待下一个动作，超时返回 `null` |
 | `floaty.status(id)` | 当前窗口状态 |
+| `floaty.keepVisibleOnCapture()` | 只读：是否开启「截图时保留悬浮窗」，`true` 时截图中窗口区域为黑色 |
 
 内容使用 JSON 描述，不实现 XML / JS 回调。组件：`text` / `button` / `switch` /
 `progress` / `image` / `row` / `column` / `spacer`。
