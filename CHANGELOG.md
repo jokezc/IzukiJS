@@ -38,6 +38,15 @@
   enroll 短期令牌换取设备密钥，以及局域网 mDNS 发现控制器。高危 / 全量授权仍需本地
   勾选确认；网络切换时取消退避立即重连。
 - `RemoteLinkManager` 注册默认网络回调：网络断开关闭旧 socket，新网络可用时立即重连。
+- 脚本新增 `images.fingerprint(regions)` 与 `images.hammingDistance(a, b)`：一次截图为多个区域计算 64 位稀疏均值哈希，
+  画面未变化时可跳过 OCR / 找图。
+- `images.findImage` / `images.findAllImages` 新增可选 `options`：`preprocess`（raw / gray / binary）、`baseWidth`
+  （按短边比例缩放模板并缓存）与 `coarse`（0.75 倍粗搜后全尺寸复核）；不传时行为不变。
+- 脚本新增 `images.frameSeq()`：持续录屏帧序号（取帧计数 + `OnImageAvailable` 回调计数），不截图即可判断
+  「自上次处理以来是否有新帧」；非持续录屏来源返回 `-1`。`images.fingerprint` 结果新增 `seq`，
+  OCR 结构化结果（`recognizeBlocksJson` / `recognizeBlocks` / `lines`）在截图来自持续录屏时新增 `frameSeq`。
+- `images.fingerprint` 在持续录屏来源下改走零拷贝读帧：新帧只转换一次并直接作为缓存帧，无新帧时直接读缓存帧，
+  不再为每次调用复制整帧（1080×2400 约 10 MB/次）。
 
 ### 变更
 

@@ -5,7 +5,12 @@ import android.graphics.Rect
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.core.perf.PerfMetrics
 import com.benton.izukijs.developer.DeveloperTuning
+import com.benton.izukijs.vision.MatchWindow
+import com.benton.izukijs.vision.ResizeInterpolation
 import com.benton.izukijs.vision.TemplateImageCache
+import com.benton.izukijs.vision.TemplateMatchOptions
+import com.benton.izukijs.vision.TemplateMatchPlan
+import com.benton.izukijs.vision.TemplatePreprocess
 import java.io.File
 import java.util.PriorityQueue
 import kotlin.math.abs
@@ -16,6 +21,7 @@ import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.core.Point
 import org.opencv.core.Scalar
+import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 
 /** `images` 找图相关实现（模板匹配、多结果 NMS、进程级模板缓存）。 */
@@ -35,6 +41,24 @@ internal class ImageMatchOps(
         templatePath: String,
         threshold: Double,
         regionJson: String,
+    ): String? = findImageRegion(templatePath, threshold, regionJson, TemplateMatchOptions.DEFAULT)
+
+    /** 带扩展选项的找图（预处理 / 分辨率缩放 / 粗搜）；选项为空时与 [findImageRegionRaw] 等价。 */
+    fun findImageExRaw(
+        templatePath: String,
+        threshold: Double,
+        regionJson: String,
+        optionsJson: String,
+    ): String? {
+        val options = parseTemplateOptions(optionsJson) ?: return null
+        return findImageRegion(templatePath, threshold, regionJson, options)
+    }
+
+    private fun findImageRegion(
+        templatePath: String,
+        threshold: Double,
+        regionJson: String,
+        options: TemplateMatchOptions,
     ): String? {
         val screen = screenshotProvider() ?: run {
             logBus.warn("找图失败：无法获取屏幕截图")
@@ -44,7 +68,7 @@ internal class ImageMatchOps(
             val region = parseImageRegion(regionJson, screen.width, screen.height, "找图", logBus)
                 ?: return null
             val match = PerfMetrics.measure("image.findImage") {
-                matchTemplate(screen, templatePath, threshold, region, 1).firstOrNull()
+                matchTemplate(screen, templatePath, threshold, region, 1, options).firstOrNull()
             }
             if (match == null) {
                 PerfMetrics.count("image.findImage.miss")
@@ -69,6 +93,26 @@ internal class ImageMatchOps(
         threshold: Double,
         regionJson: String,
         limit: Int,
+    ): String = findAllImages(templatePath, threshold, regionJson, limit, TemplateMatchOptions.DEFAULT)
+
+    /** 带扩展选项的多结果找图；`coarse` 只对单结果生效，多结果时忽略。 */
+    fun findAllImagesExRaw(
+        templatePath: String,
+        threshold: Double,
+        regionJson: String,
+        limit: Int,
+        optionsJson: String,
+    ): String {
+        val options = parseTemplateOptions(optionsJson) ?: return "[]"
+        return findAllImages(templatePath, threshold, regionJson, limit, options)
+    }
+
+    private fun findAllImages(
+        templatePath: String,
+        threshold: Double,
+        regionJson: String,
+        limit: Int,
+        options: TemplateMatchOptions,
     ): String {
         val screen = screenshotProvider() ?: run {
             logBus.warn("找图失败：无法获取屏幕截图")
@@ -78,7 +122,7 @@ internal class ImageMatchOps(
             val region = parseImageRegion(regionJson, screen.width, screen.height, "找图", logBus)
                 ?: return "[]"
             val matches = PerfMetrics.measure("image.findImage") {
-                matchTemplate(screen, templatePath, threshold, region, limit)
+                matchTemplate(screen, templatePath, threshold, region, limit, options)
             }
             logBus.debugThrottled(
                 "image.findImage",
@@ -127,8 +171,12 @@ internal class ImageMatchOps(
         threshold: Double,
         region: Rect,
         limit: Int,
+        options: TemplateMatchOptions = TemplateMatchOptions.DEFAULT,
     ): List<Match> = PerfMetrics.measure("image.matchTemplate") {
         if (!ImageOpenCv.ensure(logBus)) return emptyList()
+        if (!options.isDefault) {
+            return matchTemplateWithOptions(screen, templatePath, threshold, region, limit, options)
+        }
         val lease = TemplateImageCache.acquire(listOf(templatePath), logBus, "找图")
         val template = lease.mats.firstOrNull()
         if (template == null) {
@@ -309,4 +357,215 @@ internal class ImageMatchOps(
         return matches
     }
 
+    // ---- 扩展选项：预处理 / 分辨率缩放 / 粗搜 ----
+
+    private fun parseTemplateOptions(json: String): TemplateMatchOptions? {
+        if (json.isBlank()) return TemplateMatchOptions.DEFAULT
+        return try {
+            val obj = JSONObject(json)
+            val preprocessName = obj.optString("preprocess", "")
+            val preprocess = TemplatePreprocess.parse(preprocessName) ?: run {
+                logBus.warn("找图选项无效：preprocess=$preprocessName（可选 raw / gray / binary）")
+                return null
+            }
+            val margin = obj.optDouble("coarseMargin", TemplateMatchOptions.DEFAULT_COARSE_MARGIN)
+            TemplateMatchOptions(
+                preprocess = preprocess,
+                binaryThreshold = obj.optInt("binaryThreshold", TemplateMatchOptions.DEFAULT_BINARY_THRESHOLD)
+                    .coerceIn(0, 255),
+                baseWidth = obj.optInt("baseWidth", 0).coerceAtLeast(0),
+                coarse = obj.optBoolean("coarse", false),
+                coarseMargin = if (margin.isFinite()) margin else TemplateMatchOptions.DEFAULT_COARSE_MARGIN,
+            )
+        } catch (t: Throwable) {
+            logBus.warn("找图选项解析失败: ${t.message}")
+            null
+        }
+    }
+
+    /**
+     * 扩展选项的匹配路径。模板的缩放与预处理结果按「路径 + 比例 + 预处理」进入进程级缓存，
+     * 屏幕区域每次只做同样的预处理；分数统一使用 TM_CCOEFF_NORMED，与默认路径一致。
+     */
+    private fun matchTemplateWithOptions(
+        screen: Bitmap,
+        templatePath: String,
+        threshold: Double,
+        region: Rect,
+        limit: Int,
+        options: TemplateMatchOptions,
+    ): List<Match> {
+        val scale = TemplateMatchPlan.templateScale(screen.width, screen.height, options.baseWidth)
+        val variant = TemplateMatchPlan.variantKey(scale, options)
+        val lease = TemplateImageCache.acquireVariant(templatePath, variant, logBus, "找图") { base ->
+            deriveTemplate(base, scale, options)
+        }
+        val template = lease.mats.firstOrNull()
+        if (template == null) {
+            TemplateImageCache.release(lease)
+            return emptyList()
+        }
+        var screenMat: Mat? = null
+        var regionMat: Mat? = null
+        try {
+            if (template.cols() > region.width() || template.rows() > region.height()) {
+                logBus.debug("找图 ${File(templatePath).name} → 跳过：缩放后模板大于查找区域 ✗")
+                return emptyList()
+            }
+            screenMat = Mat()
+            Utils.bitmapToMat(screen, screenMat)
+            regionMat = screenMat.submat(
+                org.opencv.core.Rect(region.left, region.top, region.width(), region.height()),
+            )
+            val useCoarse = options.coarse &&
+                limit <= 1 &&
+                TemplateMatchPlan.coarseUsable(template.cols(), template.rows(), region.width(), region.height())
+            return if (useCoarse) {
+                coarseMatch(regionMat, templatePath, variant, scale, template, region, threshold, options)
+            } else {
+                preparedMatch(regionMat, template, region, threshold, limit, options)
+            }
+        } catch (t: Throwable) {
+            logBus.error("图像匹配失败: ${t.message}")
+            return emptyList()
+        } finally {
+            regionMat?.release()
+            screenMat?.release()
+            TemplateImageCache.release(lease)
+        }
+    }
+
+    /** 在 [source]（RGBA，坐标原点为 [offset] 左上角）上用已预处理的 [template] 做一次完整匹配。 */
+    private fun preparedMatch(
+        source: Mat,
+        template: Mat,
+        offset: Rect,
+        threshold: Double,
+        limit: Int,
+        options: TemplateMatchOptions,
+    ): List<Match> {
+        val prepared = preprocess(source, options)
+        val result = Mat()
+        try {
+            Imgproc.matchTemplate(prepared, template, result, Imgproc.TM_CCOEFF_NORMED)
+            val first = Core.minMaxLoc(result)
+            if (!first.maxVal.isFinite() || first.maxVal < threshold) return emptyList()
+            val max = limit.coerceIn(1, DeveloperTuning.current.maxImageMatches)
+            if (max == 1) {
+                return listOf(
+                    Match(
+                        x = offset.left + first.maxLoc.x.toInt() + template.cols() / 2,
+                        y = offset.top + first.maxLoc.y.toInt() + template.rows() / 2,
+                        confidence = first.maxVal,
+                    ),
+                )
+            }
+            return collectMatches(result, offset, template.cols(), template.rows(), threshold, max)
+        } finally {
+            result.release()
+            if (prepared !== source) prepared.release()
+        }
+    }
+
+    /**
+     * 粗搜 + 复核：先在 [TemplateMatchPlan.COARSE_SCALE] 缩小图上找最佳位置，粗搜分数低于
+     * 「阈值 - coarseMargin」直接判未命中；否则只在候选附近的小窗口内按原尺寸复核，
+     * 最终分数与阈值比较的始终是全尺寸结果。
+     */
+    private fun coarseMatch(
+        regionMat: Mat,
+        templatePath: String,
+        variant: String,
+        scale: Double,
+        template: Mat,
+        region: Rect,
+        threshold: Double,
+        options: TemplateMatchOptions,
+    ): List<Match> {
+        val coarseScale = TemplateMatchPlan.COARSE_SCALE
+        val coarseLease = TemplateImageCache.acquireVariant(
+            templatePath,
+            "$variant|coarse=$coarseScale",
+            logBus,
+            "找图",
+        ) { base -> deriveTemplate(base, scale * coarseScale, options) }
+        val coarseTemplate = coarseLease.mats.firstOrNull()
+        var small: Mat? = null
+        var smallPrepared: Mat? = null
+        var result: Mat? = null
+        var window: Mat? = null
+        try {
+            if (coarseTemplate == null) {
+                return preparedMatch(regionMat, template, region, threshold, 1, options)
+            }
+            small = resize(regionMat, coarseScale)
+            smallPrepared = preprocess(small, options)
+            if (coarseTemplate.cols() > smallPrepared.cols() || coarseTemplate.rows() > smallPrepared.rows()) {
+                return preparedMatch(regionMat, template, region, threshold, 1, options)
+            }
+            result = Mat()
+            Imgproc.matchTemplate(smallPrepared, coarseTemplate, result, Imgproc.TM_CCOEFF_NORMED)
+            val best = Core.minMaxLoc(result)
+            val gate = TemplateMatchPlan.coarseThreshold(threshold, options.coarseMargin)
+            if (!best.maxVal.isFinite() || best.maxVal < gate) {
+                PerfMetrics.count("image.findImage.coarseReject")
+                return emptyList()
+            }
+            val win: MatchWindow = TemplateMatchPlan.verifyWindow(
+                coarseX = best.maxLoc.x.toInt(),
+                coarseY = best.maxLoc.y.toInt(),
+                coarseScale = coarseScale,
+                templateWidth = template.cols(),
+                templateHeight = template.rows(),
+                regionWidth = region.width(),
+                regionHeight = region.height(),
+            ) ?: return emptyList()
+            window = regionMat.submat(org.opencv.core.Rect(win.x, win.y, win.width, win.height))
+            val offset = Rect(
+                region.left + win.x,
+                region.top + win.y,
+                region.left + win.x + win.width,
+                region.top + win.y + win.height,
+            )
+            return preparedMatch(window, template, offset, threshold, 1, options)
+        } finally {
+            window?.release()
+            result?.release()
+            if (smallPrepared !== small) smallPrepared?.release()
+            if (small !== regionMat) small?.release()
+            TemplateImageCache.release(coarseLease)
+        }
+    }
+
+    /** 由缓存中的 RGBA 原模板生成「缩放 + 预处理」后的新 Mat（不会返回 [base] 本身）。 */
+    private fun deriveTemplate(base: Mat, scale: Double, options: TemplateMatchOptions): Mat {
+        val resized = resize(base, scale)
+        val prepared = preprocess(resized, options)
+        if (resized !== base && prepared !== resized) resized.release()
+        return if (prepared === base) base.clone() else prepared
+    }
+
+    /** 缩小用 INTER_AREA，放大用 INTER_CUBIC；比例约等于 1 时返回 [source] 本身。 */
+    private fun resize(source: Mat, scale: Double): Mat {
+        val interpolation = when (TemplateMatchPlan.interpolation(scale)) {
+            ResizeInterpolation.NONE -> return source
+            ResizeInterpolation.AREA -> Imgproc.INTER_AREA
+            ResizeInterpolation.CUBIC -> Imgproc.INTER_CUBIC
+        }
+        val (width, height) = TemplateMatchPlan.scaledSize(source.cols(), source.rows(), scale)
+        val target = Mat()
+        Imgproc.resize(source, target, Size(width.toDouble(), height.toDouble()), 0.0, 0.0, interpolation)
+        return target
+    }
+
+    /** RGBA 输入；RAW 返回 [source] 本身，其余返回新分配的单通道 Mat。 */
+    private fun preprocess(source: Mat, options: TemplateMatchOptions): Mat {
+        if (options.preprocess == TemplatePreprocess.RAW) return source
+        val gray = Mat()
+        Imgproc.cvtColor(source, gray, Imgproc.COLOR_RGBA2GRAY)
+        if (options.preprocess == TemplatePreprocess.BINARY) {
+            Imgproc.threshold(gray, gray, options.binaryThreshold.toDouble(), 255.0, Imgproc.THRESH_BINARY)
+        }
+        return gray
+    }
 }

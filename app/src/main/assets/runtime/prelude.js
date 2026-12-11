@@ -150,24 +150,56 @@
     var __regionJson = function (region) {
       return region == null ? "" : JSON.stringify(region);
     };
-    images.findImage = function (template, threshold, region) {
-      var raw = images.findImageRegionRaw(
-        template,
-        (threshold == null ? 0.8 : threshold),
-        __regionJson(region)
-      );
+    images.findImage = function (template, threshold, region, options) {
+      var thr = (threshold == null ? 0.8 : threshold);
+      // options 为空时沿用原接口，行为与旧版本完全一致。
+      var raw = options == null
+        ? images.findImageRegionRaw(template, thr, __regionJson(region))
+        : images.findImageExRaw(template, thr, __regionJson(region), JSON.stringify(options));
       if (!raw) return null;
       var p = raw.split(',');
       return { x: parseInt(p[0], 10), y: parseInt(p[1], 10), confidence: parseFloat(p[2]) };
     };
-    images.findAllImages = function (template, threshold, region, limit) {
-      var raw = images.findAllImagesRaw(
-        template,
-        (threshold == null ? 0.8 : threshold),
-        __regionJson(region),
-        (limit == null ? 20 : limit)
-      );
+    images.findAllImages = function (template, threshold, region, limit, options) {
+      var thr = (threshold == null ? 0.8 : threshold);
+      var max = (limit == null ? 20 : limit);
+      var raw = options == null
+        ? images.findAllImagesRaw(template, thr, __regionJson(region), max)
+        : images.findAllImagesExRaw(template, thr, __regionJson(region), max, JSON.stringify(options));
       try { return JSON.parse(raw); } catch (e) { return []; }
+    };
+    images.fingerprint = function (regions) {
+      if (regions == null) return null;
+      var list = Array.isArray(regions) ? regions : [regions];
+      var raw = images.fingerprintRaw(JSON.stringify(list));
+      if (!raw) return null;
+      try { return JSON.parse(raw); } catch (e) { return null; }
+    };
+    // 帧序号：仅持续录屏为截图来源时有效，否则返回 -1；旧版本原生层没有该方法时同样返回 -1。
+    images.frameSeq = function () {
+      if (typeof images.frameSeqRaw !== 'function') return -1;
+      var seq = images.frameSeqRaw();
+      return (typeof seq === 'number' && isFinite(seq)) ? seq : -1;
+    };
+    var __fingerprintHex = function (value) {
+      if (value != null && typeof value === 'object') value = value.hash;
+      if (typeof value !== 'string') return null;
+      var hex = value.replace(/^0x/i, '').toLowerCase();
+      return /^[0-9a-f]{16}$/.test(hex) ? hex : null;
+    };
+    var __popcount32 = function (v) {
+      v = v - ((v >>> 1) & 0x55555555);
+      v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+      return (((v + (v >>> 4)) & 0x0F0F0F0F) * 0x01010101) >>> 24;
+    };
+    // 64 位超出 JS 安全整数，拆成高低两个 32 位分别异或计数。
+    images.hammingDistance = function (a, b) {
+      var x = __fingerprintHex(a);
+      var y = __fingerprintHex(b);
+      if (x == null || y == null) return null;
+      var hi = (parseInt(x.substring(0, 8), 16) ^ parseInt(y.substring(0, 8), 16)) >>> 0;
+      var lo = (parseInt(x.substring(8), 16) ^ parseInt(y.substring(8), 16)) >>> 0;
+      return __popcount32(hi) + __popcount32(lo);
     };
     images.findColor = function (color, threshold, region) {
       var raw = images.findColorRegionRaw(
