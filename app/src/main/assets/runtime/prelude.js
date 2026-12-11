@@ -770,6 +770,16 @@
     };
     state.all = function () { return JSON.parse(state.allRaw()); };
   }
+  // ---- 单调时钟 ----
+  // QuickJS 没有 performance；用 SystemClock.elapsedRealtimeNanos 提供 performance.now()，
+  // 不受改系统时间或自动校时影响，适合测量间隔和往返时延。已存在时不覆盖。
+  if (typeof global.performance === 'undefined' && typeof elapsedRealtimeMs === 'function') {
+    var __izukiPerfOrigin = elapsedRealtimeMs();
+    global.performance = {
+      timeOrigin: Date.now(),
+      now: function () { return elapsedRealtimeMs() - __izukiPerfOrigin; }
+    };
+  }
   // ---- 停止 / 退出包装 ----
   // 停止脚本：Java 侧只设标志并尽快返回，绝不抛出 Java 异常（否则 QuickJS JNI 会 abort）。
   // 这里在原生调用返回后检测标志，抛出真正的 JS 异常来中断脚本执行。
