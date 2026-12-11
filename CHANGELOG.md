@@ -9,6 +9,7 @@
 
 ### 新增
 
+- 脚本新增 `performance.now()`：基于 `SystemClock.elapsedRealtimeNanos` 的单调毫秒时钟，以脚本启动为 0，不受改系统时间或网络校时影响。
 - 新增 [docs/REMOTE_API.md](docs/REMOTE_API.md)：设备主动外连的远程控制协议契约，
   覆盖配对鉴权、控制 / 脚本 / 配置 / 文件 / 投屏接口、批量控制与安全模型。
 - 新增「设置 → 远程控制」基础框架：服务器地址 / 设备身份、授权预设、`wss` 长连接、
