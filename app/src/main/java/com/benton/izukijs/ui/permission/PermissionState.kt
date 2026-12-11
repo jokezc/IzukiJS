@@ -1,6 +1,7 @@
 package com.benton.izukijs.ui.permission
 
 import com.benton.izukijs.controller.adb.AdbConnectionManager
+import com.benton.izukijs.controller.usb.UsbOtgStatus
 import com.benton.izukijs.core.net.HttpSettings
 import com.benton.izukijs.runtime.RuntimeSettings
 
@@ -8,6 +9,8 @@ import com.benton.izukijs.runtime.RuntimeSettings
 internal data class PermissionUiState(
     val screenCaptureActive: Boolean = false,
     val hidReady: Boolean = false,
+    val usbOtgStatus: UsbOtgStatus = UsbOtgStatus.DISCONNECTED,
+    val usbOtgClick: Boolean = false,
     val accessibilityReady: Boolean = false,
     val shizukuReady: Boolean = false,
     val shizukuRunning: Boolean = false,
@@ -41,6 +44,9 @@ internal data class PermissionActions(
     val stopScreenCapture: () -> Unit,
     val openHid: () -> Unit,
     val revokeHid: () -> Unit,
+    val connectUsbOtg: () -> Unit,
+    val disconnectUsbOtg: () -> Unit,
+    val setUsbOtgClick: (Boolean) -> Unit,
     val openAccessibilitySettings: () -> Unit,
     val disableAccessibility: () -> Unit,
     val requestShizuku: () -> Unit,
