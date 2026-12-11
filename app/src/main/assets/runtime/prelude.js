@@ -175,6 +175,12 @@
       if (!raw) return null;
       try { return JSON.parse(raw); } catch (e) { return null; }
     };
+    // 帧序号：仅持续录屏为截图来源时有效，否则返回 -1；旧版本原生层没有该方法时同样返回 -1。
+    images.frameSeq = function () {
+      if (typeof images.frameSeqRaw !== 'function') return -1;
+      var seq = images.frameSeqRaw();
+      return (typeof seq === 'number' && isFinite(seq)) ? seq : -1;
+    };
     var __fingerprintHex = function (value) {
       if (value != null && typeof value === 'object') value = value.hash;
       if (typeof value !== 'string') return null;
