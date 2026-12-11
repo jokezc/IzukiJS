@@ -33,7 +33,7 @@ object ScriptApiCatalog {
             suggestions = listOf(
                 "log(", "debug(", "warn(", "error(", "toast(", "sleep(",
                 "waitUntil(", "waitUntilGone(", "waitForPackage(", "waitForActivity(",
-                "captureScreen(", "require(", "exit(",
+                "captureScreen(", "require(", "exit(", "performance.now(",
             ),
         ),
         Entry(

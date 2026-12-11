@@ -51,6 +51,7 @@
 | `waitForPackage(packageName, timeoutMs=10000)` | 等待前台包名变为指定值，返回是否在超时前命中（需无障碍或使用情况访问） |
 | `waitForActivity(activity, timeoutMs=10000)` | 等待窗口类名包含指定 Activity 名；尽力而为，部分界面只能拿到视图类名 |
 | `exit()` | 立即结束脚本 |
+| `performance.now()` | 单调毫秒数（带小数），以脚本启动为 0；不受改系统时间或网络校时影响，用于测间隔、往返时延。需要墙上时间仍用 `Date.now()` |
 | `captureScreen(path, source?, options?)` | 截图并存为 PNG；`path` 传 `""` 时存到缓存目录，返回文件路径（失败返回 `null`）；`source` 可为 `auto` / `virtual` / `main`；`options` 支持 `{waitNextFrame, afterFrame, waitStable, stableMs, timeoutMs}` |
 
 ## `console`
