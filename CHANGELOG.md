@@ -11,6 +11,11 @@
 
 - 脚本新增 `device.fontScale()` 与 `device.densityDpi()`，便于脚本在启动时校验字体缩放和屏幕密度。
 - 脚本新增 `performance.now()`：基于 `SystemClock.elapsedRealtimeNanos` 的单调毫秒时钟，以脚本启动为 0，不受改系统时间或网络校时影响。
+- 新增「设置 → 调试 → 固件刷写（ESP32-S3，实验）」：通过 USB OTG 以 ROM 下载协议
+  （按 esptool 文档自行实现，不加载 stub）给 ESP32-S3 板子写入合并镜像（0x0）或应用镜像
+  （0x10000），校验镜像头与芯片 ID、显示 SHA-256，两步确认后擦写并做 MD5 校验；拒绝非
+  ESP32-S3 以及开启安全下载 / flash 加密 / 安全启动的板子。尚未在真机验证，见
+  [docs/TOOLS.md](docs/TOOLS.md#固件刷写esp32s3实验)。
 - 新增 [docs/REMOTE_API.md](docs/REMOTE_API.md)：设备主动外连的远程控制协议契约，
   覆盖配对鉴权、控制 / 脚本 / 配置 / 文件 / 投屏接口、批量控制与安全模型。
 - 新增「设置 → 远程控制」基础框架：服务器地址 / 设备身份、授权预设、`wss` 长连接、

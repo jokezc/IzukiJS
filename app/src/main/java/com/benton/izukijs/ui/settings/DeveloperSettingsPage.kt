@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -38,6 +39,7 @@ import kotlinx.coroutines.launch
 internal fun DeveloperSettings(
     onBack: () -> Unit = {},
     onOpenRemote: () -> Unit = {},
+    onOpenFirmwareFlash: () -> Unit = {},
 ) {
     val viewModel: SettingsViewModel = appViewModel { SettingsViewModel(it) }
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
@@ -63,6 +65,18 @@ internal fun DeveloperSettings(
                 title = stringResource(R.string.settings_remote_link),
                 summary = stringResource(R.string.developer_remote_summary),
             ) { onOpenRemote() }
+        }
+    }
+
+    // 固件刷写会改写外接板子的 flash，属于实验功能，只在解锁后的调试页出现，不进搜索。
+    if (settings.unlocked) {
+        Spacer(Modifier.height(SectionGap))
+        CategoryGroup {
+            CategoryRow(
+                icon = Icons.Filled.Usb,
+                title = stringResource(R.string.firmware_flash_title),
+                summary = stringResource(R.string.firmware_flash_entry_summary),
+            ) { onOpenFirmwareFlash() }
         }
     }
 
