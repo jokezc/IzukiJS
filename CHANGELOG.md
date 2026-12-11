@@ -44,6 +44,10 @@
 - USB OTG 协议 v2：板端新增单触点 `DOWN` / `MOVE` / `UP`（逐条回执、3 秒无指令或主机断开自动抬起），
   握手时以 `IZUKI-CAPS` 声明能力，`TAP` 保持兼容。开启「仅 USB OTG」后 `longClick` / `swipe` 也仅走 USB：
   单在途有界队列、约 40 ms 一步插值、失败即抬起；旧固件返回 `false` 并提示更新，不用点击模拟。
+- 脚本新增 `images.fingerprint(regions)` 与 `images.hammingDistance(a, b)`：一次截图为多个区域计算 64 位稀疏均值哈希，
+  画面未变化时可跳过 OCR / 找图。
+- `images.findImage` / `images.findAllImages` 新增可选 `options`：`preprocess`（raw / gray / binary）、`baseWidth`
+  （按短边比例缩放模板并缓存）与 `coarse`（0.75 倍粗搜后全尺寸复核）；不传时行为不变。
 
 ### 变更
 
