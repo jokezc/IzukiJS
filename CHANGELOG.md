@@ -38,6 +38,10 @@
   enroll 短期令牌换取设备密钥，以及局域网 mDNS 发现控制器。高危 / 全量授权仍需本地
   勾选确认；网络切换时取消退避立即重连。
 - `RemoteLinkManager` 注册默认网络回调：网络断开关闭旧 socket，新网络可用时立即重连。
+- 脚本新增 `images.fingerprint(regions)` 与 `images.hammingDistance(a, b)`：一次截图为多个区域计算 64 位稀疏均值哈希，
+  画面未变化时可跳过 OCR / 找图。
+- `images.findImage` / `images.findAllImages` 新增可选 `options`：`preprocess`（raw / gray / binary）、`baseWidth`
+  （按短边比例缩放模板并缓存）与 `coarse`（0.75 倍粗搜后全尺寸复核）；不传时行为不变。
 
 ### 变更
 

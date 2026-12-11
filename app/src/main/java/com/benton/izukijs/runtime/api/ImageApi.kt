@@ -8,6 +8,8 @@ import android.webkit.JavascriptInterface
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.core.perf.PerfMetrics
 import com.benton.izukijs.ocr.OcrProcessor
+import com.benton.izukijs.vision.FingerprintRegion
+import com.benton.izukijs.vision.RegionFingerprint
 import com.benton.izukijs.vision.VisionEngine
 import com.benton.izukijs.vision.VisionResult
 import com.benton.izukijs.vision.VisionSpec
@@ -213,6 +215,105 @@ class ImageApi(
     @JavascriptInterface
     fun findImageInRaw(screenPath: String, templatePath: String, threshold: Double): String? =
         matchOps.findImageInRaw(screenPath, templatePath, threshold)
+
+    /** `images.findImage(..., options)` 的扩展入口；options 支持 preprocess / baseWidth / coarse。 */
+    @JavascriptInterface
+    fun findImageExRaw(
+        templatePath: String,
+        threshold: Double,
+        regionJson: String,
+        optionsJson: String,
+    ): String? = matchOps.findImageExRaw(templatePath, threshold, regionJson, optionsJson)
+
+    @JavascriptInterface
+    fun findAllImagesExRaw(
+        templatePath: String,
+        threshold: Double,
+        regionJson: String,
+        limit: Int,
+        optionsJson: String,
+    ): String = matchOps.findAllImagesExRaw(templatePath, threshold, regionJson, limit, optionsJson)
+
+    // ---- 区域指纹 ----
+
+    /**
+     * 对同一张截图上的多个区域计算 64 位指纹，供脚本判断「画面是否变化」以跳过 OCR / 找图。
+     *
+     * 只按行读取每个区域的 16 条采样行（`Bitmap.getPixels`），不复制整张位图、不依赖 OpenCV。
+     * 任一区域无效时整体返回 null 并记录警告，避免脚本拿到错位的结果数组。
+     */
+    @JavascriptInterface
+    fun fingerprintRaw(regionsJson: String): String? {
+        val parsed = try {
+            val array = JSONArray(regionsJson)
+            List(array.length()) { index ->
+                val obj = array.getJSONObject(index)
+                IntArray(4).also {
+                    it[0] = obj.optInt("x", 0)
+                    it[1] = obj.optInt("y", 0)
+                    it[2] = obj.optInt("width", obj.optInt("w", 0))
+                    it[3] = obj.optInt("height", obj.optInt("h", 0))
+                }
+            }
+        } catch (t: Throwable) {
+            logBus.warn("区域指纹参数解析失败: ${t.message}")
+            return null
+        }
+        if (parsed.isEmpty()) {
+            logBus.warn("区域指纹失败：至少需要一个区域")
+            return null
+        }
+        val screen = screenshot() ?: run {
+            logBus.warn("区域指纹失败：无法获取屏幕截图")
+            return null
+        }
+        val captured = System.currentTimeMillis()
+        return try {
+            val regions = ArrayList<FingerprintRegion>(parsed.size)
+            for ((index, raw) in parsed.withIndex()) {
+                val region = RegionFingerprint.validate(raw[0], raw[1], raw[2], raw[3], screen.width, screen.height)
+                if (region == null) {
+                    logBus.warn(
+                        "区域指纹失败：第 ${index + 1} 个区域无效 (${raw[0]},${raw[1]} ${raw[2]}x${raw[3]})，" +
+                            "屏幕 ${screen.width}x${screen.height}",
+                    )
+                    return null
+                }
+                regions.add(region)
+            }
+            val buffer = IntArray(regions.maxOf { it.width })
+            val source = RegionFingerprint.RowSource { y, left, count, out ->
+                screen.getPixels(out, 0, count, left, y, count, 1)
+            }
+            val result = JSONArray()
+            PerfMetrics.measure("image.fingerprint") {
+                for (region in regions) {
+                    val hash = RegionFingerprint.compute(source, region, buffer)
+                    result.put(
+                        JSONObject().apply {
+                            put("x", region.x)
+                            put("y", region.y)
+                            put("width", region.width)
+                            put("height", region.height)
+                            put("hash", hash.hex)
+                            put("mean", Math.round(hash.mean * 100) / 100.0)
+                        },
+                    )
+                }
+            }
+            JSONObject().apply {
+                put("time", captured)
+                put("width", screen.width)
+                put("height", screen.height)
+                put("regions", result)
+            }.toString()
+        } catch (t: Throwable) {
+            logBus.warn("区域指纹失败: ${t.message}")
+            null
+        } finally {
+            screen.recycle()
+        }
+    }
 
     // ---- 找色 ----
 
