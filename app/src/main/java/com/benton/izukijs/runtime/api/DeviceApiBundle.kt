@@ -11,6 +11,9 @@ import com.benton.izukijs.ocr.OcrProcessor
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.core.perf.PerfMetrics
 import com.benton.izukijs.core.overlay.OverlayCoordinator
+import com.benton.izukijs.service.CapturedFrame
+import com.benton.izukijs.service.FrameRead
+import com.benton.izukijs.service.FrameSeqTracker
 import com.benton.izukijs.service.ScreenCapture
 import com.benton.izukijs.virtualscreen.ScreenTarget
 import com.benton.izukijs.virtualscreen.VirtualScreenManager
@@ -37,6 +40,8 @@ class DeviceApiBundle(
     val ocrProcessor: OcrProcessor,
     val selectorApi: SelectorApi,
     val notificationApi: NotificationApi,
+    /** 与 [screenshotProvider] 同源的零拷贝读帧 / 帧序号入口，供 `images.fingerprint` 等使用。 */
+    val screenFrames: ScreenFrames = ScreenFrames.NONE,
     private val selectorFactory: (isExitRequested: () -> Boolean) -> SelectorApi,
 ) {
 
@@ -59,6 +64,7 @@ class DeviceApiBundle(
         ocrProcessor = ocrProcessor,
         selectorApi = selectorFactory(isExitRequested),
         notificationApi = notificationApi,
+        screenFrames = screenFrames,
         selectorFactory = selectorFactory,
     )
 
@@ -81,14 +87,15 @@ class DeviceApiBundle(
             isExitRequested: () -> Boolean = { false },
             recordingHooks: RecordingHooks = RecordingHooks(),
         ): DeviceApiBundle {
-            val mainScreenshotProvider: (fresh: Boolean) -> Bitmap? = { fresh ->
+            val mainScreenshotProvider: (fresh: Boolean) -> CapturedFrame? = { fresh ->
                 OverlayCoordinator.withoutOverlay {
-                    val projected = screenCapture.capture(
+                    val projected = screenCapture.captureTagged(
                         waitForNewFrame = fresh,
                         waitTimeoutMs = if (fresh) FRESH_FRAME_WAIT_MS else 0L,
                     )
                     if (projected != null) {
-                        logBus.debug("捕获屏幕 ${projected.width}×${projected.height} → 持续录屏")
+                        val bitmap = projected.bitmap
+                        logBus.debug("捕获屏幕 ${bitmap.width}×${bitmap.height} → 持续录屏")
                         projected
                     } else {
                         PerfMetrics.count("capture.screen.fallback")
@@ -105,11 +112,12 @@ class DeviceApiBundle(
                         } else {
                             logBus.warn("捕获屏幕失败：无可用截图后端")
                         }
-                        shot
+                        // 非持续录屏来源没有帧序号。
+                        shot?.let { CapturedFrame(it, FrameSeqTracker.UNAVAILABLE) }
                     }
                 }
             }
-            val rawCaptureProvider: (ScreenTarget, Long, Boolean) -> Bitmap? = { source, waitMs, fresh ->
+            val rawCaptureProvider: (ScreenTarget, Long, Boolean) -> CapturedFrame? = { source, waitMs, fresh ->
                 val resolved = when (source) {
                     ScreenTarget.AUTO -> virtualScreen?.resolvedTarget() ?: ScreenTarget.MAIN
                     ScreenTarget.VIRTUAL -> ScreenTarget.VIRTUAL
@@ -130,39 +138,48 @@ class DeviceApiBundle(
                                     "虚拟屏暂无可用的画面帧；虚拟屏可能刚启动或尚未启动应用",
                                 )
                             }
-                            virtual
+                            virtual?.let { CapturedFrame(it, FrameSeqTracker.UNAVAILABLE) }
                         }
                     }
 
                     ScreenTarget.MAIN, ScreenTarget.AUTO -> mainScreenshotProvider(fresh)
                 }
             }
-            val captureInternal: (ScreenTarget, Long, Boolean) -> Bitmap? = { source, waitMs, fresh ->
+            val captureInternal: (ScreenTarget, Long, Boolean) -> CapturedFrame? = { source, waitMs, fresh ->
                 val startedWall = System.currentTimeMillis()
-                val bitmap = rawCaptureProvider(source, waitMs, fresh)
+                val frame = rawCaptureProvider(source, waitMs, fresh)
                 val elapsed = (System.currentTimeMillis() - startedWall).coerceAtLeast(0L)
-                recordingHooks.captureObserver?.invoke(bitmap, startedWall, elapsed)
-                bitmap
+                recordingHooks.captureObserver?.invoke(frame?.bitmap, startedWall, elapsed)
+                frame
             }
             val captureProvider: (ScreenTarget, Long) -> Bitmap? = { source, waitMs ->
-                captureInternal(source, waitMs, false)
+                captureInternal(source, waitMs, false)?.bitmap
             }
             val recordingCaptureProvider: (Boolean) -> Bitmap? = { fresh ->
                 captureInternal(
                     ScreenTarget.AUTO,
                     if (fresh) FRESH_FRAME_WAIT_MS else DEFAULT_CAPTURE_WAIT_MS,
                     fresh,
-                )
+                )?.bitmap
             }
-            val screenshotProvider: () -> Bitmap? = {
+            val taggedScreenshotProvider: () -> CapturedFrame? = {
                 captureInternal(ScreenTarget.AUTO, DEFAULT_CAPTURE_WAIT_MS, false)
+            }
+            val screenshotProvider: () -> Bitmap? = { taggedScreenshotProvider()?.bitmap }
+            val mainTaggedProvider: () -> CapturedFrame? = {
+                captureInternal(ScreenTarget.MAIN, DEFAULT_CAPTURE_WAIT_MS, false)
             }
             val mainOcrApi = OcrApi(
                 ocrProcessor = ocrProcessor,
-                screenshotProvider = {
-                    captureInternal(ScreenTarget.MAIN, DEFAULT_CAPTURE_WAIT_MS, false)
-                },
+                screenshotProvider = { mainTaggedProvider()?.bitmap },
                 logBus = logBus,
+                taggedScreenshotProvider = mainTaggedProvider,
+            )
+            val screenFrames = ProjectionScreenFrames(
+                screenCapture = screenCapture,
+                virtualScreen = virtualScreen,
+                recordingHooks = recordingHooks,
+                taggedProvider = taggedScreenshotProvider,
             )
             val shellExec: (String) -> String? = { cmd ->
                 controllers.controllerFor(Capability.SHELL)?.shell(cmd)?.stdout
@@ -185,7 +202,7 @@ class DeviceApiBundle(
                 deviceApi = DeviceApi(context, virtualScreen),
                 appApi = AppApi(context, logBus, shellExec, appListEnabled, virtualScreen, recordingHooks),
                 shellApi = ShellApi(controllers, logBus),
-                ocrApi = OcrApi(ocrProcessor, screenshotProvider, logBus),
+                ocrApi = OcrApi(ocrProcessor, screenshotProvider, logBus, taggedScreenshotProvider),
                 mainOcrApi = mainOcrApi,
                 ocrProcessor = ocrProcessor,
                 selectorApi = selectorFactory(isExitRequested),
@@ -194,8 +211,64 @@ class DeviceApiBundle(
                     logBus = logBus,
                     progressSettingEnabled = progressNotificationEnabled,
                 ),
+                screenFrames = screenFrames,
                 selectorFactory = selectorFactory,
             )
         }
     }
+}
+
+/**
+ * 脚本识别 API 的帧访问入口：持续录屏为当前截图来源时提供零拷贝读帧与帧序号，
+ * 其它来源（虚拟屏、无障碍 / Shell 截图、录制采样中）一律回退到常规截图。
+ */
+interface ScreenFrames {
+    /**
+     * 对最新一帧执行只读 [block]；位图归缓存所有，不得 recycle / 修改 / 外泄。
+     * 返回 null 表示快路径不适用，调用方应改用 [capture] 或常规截图提供者。
+     */
+    fun <T> read(block: (Bitmap) -> T): FrameRead<T>?
+
+    /** 当前截图来源的帧序号；来源不是持续录屏时返回 -1。语义见 `ScreenCapture.frameSeq`。 */
+    fun frameSeq(): Long
+
+    /** 与 `screenshotProvider` 同源的截图，附带帧序号（非持续录屏来源为 -1）；调用方 recycle。 */
+    fun capture(): CapturedFrame?
+
+    companion object {
+        /** 无持续录屏：只能走常规截图，没有帧序号。 */
+        val NONE: ScreenFrames = object : ScreenFrames {
+            override fun <T> read(block: (Bitmap) -> T): FrameRead<T>? = null
+
+            override fun frameSeq(): Long = FrameSeqTracker.UNAVAILABLE
+
+            override fun capture(): CapturedFrame? = null
+        }
+    }
+}
+
+/** 以 [ScreenCapture] 为快路径的 [ScreenFrames]；判定条件与 `rawCaptureProvider` 的 AUTO 解析一致。 */
+private class ProjectionScreenFrames(
+    private val screenCapture: ScreenCapture,
+    private val virtualScreen: VirtualScreenManager?,
+    private val recordingHooks: RecordingHooks,
+    private val taggedProvider: () -> CapturedFrame?,
+) : ScreenFrames {
+
+    private fun projectionIsSource(): Boolean =
+        screenCapture.isActive &&
+            (virtualScreen?.resolvedTarget() ?: ScreenTarget.MAIN) == ScreenTarget.MAIN
+
+    override fun <T> read(block: (Bitmap) -> T): FrameRead<T>? {
+        // 录制会话需要观察每次截图（captureObserver），快路径不产生可交出的位图，因此回退。
+        if (recordingHooks.captureObserver != null) return null
+        if (!projectionIsSource()) return null
+        return OverlayCoordinator.withoutOverlay { screenCapture.readLatestFrame(block) }
+            .also { if (it == null) PerfMetrics.count("capture.screen.read.fallback") }
+    }
+
+    override fun frameSeq(): Long =
+        if (projectionIsSource()) screenCapture.frameSeq() else FrameSeqTracker.UNAVAILABLE
+
+    override fun capture(): CapturedFrame? = taggedProvider()
 }

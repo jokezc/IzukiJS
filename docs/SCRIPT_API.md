@@ -592,7 +592,8 @@ var code = selector.codegen("text=登录");
 |---|---|
 | `images.findImage(template, threshold=0.8, region?, options?)` | 找图，返回 `{x, y, confidence}` 或 `null`（坐标为模板中心）；`options` 见下文「找图扩展选项」 |
 | `images.findAllImages(template, threshold=0.8, region?, limit=20, options?)` | 找全部匹配，返回数组；`options` 同上（`coarse` 仅对单结果生效，这里忽略） |
-| `images.fingerprint(regions)` | 截一张图，为每个区域计算 64 位指纹，返回 `{time, width, height, regions:[{x,y,width,height,hash,mean}]}` 或 `null` |
+| `images.fingerprint(regions)` | 截一张图，为每个区域计算 64 位指纹，返回 `{time, width, height, seq, regions:[{x,y,width,height,hash,mean}]}` 或 `null`；`seq` 见「帧序号」 |
+| `images.frameSeq()` | 持续录屏帧序号（不截图、不转换）；截图来源不是持续录屏时返回 `-1`，见「帧序号」 |
 | `images.hammingDistance(a, b)` | 两个指纹（16 位十六进制字符串或带 `hash` 的对象）的不同位数 0..64；格式无效返回 `null` |
 | `images.findColor(color, threshold=4, region?)` | 找色，返回 `{x, y}` 或 `null`，`color` 形如 `"#RRGGBB"` |
 | `images.findAllColors(color, threshold=4, region?, limit=100)` | 找全部同色像素，返回 `[{x,y}]`（按扫描顺序截断到 limit） |
@@ -658,6 +659,10 @@ var hit = images.findImage("/sdcard/tpl/buy.png", 0.85, { x: 0, y: 1600, width: 
 文字 / 按钮变化通常会翻转多位；建议用 `hammingDistance(...) <= 3` 之类的容差判断「未变化」。
 `mean` 为区域平均亮度（0..255），可辅助判断整体变暗 / 变亮；`time` 为截图返回时的毫秒时间戳。
 
+截图来源是持续录屏时走零拷贝路径：有新帧只把它转换一次并直接作为缓存帧，没有新帧时直接在
+缓存帧上读采样行，均不再复制整帧；其它来源（虚拟屏、无障碍 / Shell 截图、录制会话进行中）
+回退为普通截图，此时 `seq` 为 `-1`。
+
 ```js
 var last = null;
 while (true) {
@@ -668,6 +673,41 @@ while (true) {
     // ...
   }
   sleep(50);
+}
+```
+
+### 帧序号 `images.frameSeq()`
+
+用于在指纹 / OCR 之前更便宜地判断「自上次处理以来是否产生过新帧」。语义：
+
+- 仅当截图来源是持续录屏（MediaProjection，且当前目标解析为主屏）时有效，否则返回 `-1`；
+  旋转后的稳定窗口内（虚拟显示器尚未按新尺寸调整）同样返回 `-1`。`-1` 一律按「可能已变化」处理。
+- 序号由两部分相加：任一调用方从录屏取到新帧（`images.*` / `ocr.*` / `captureScreen` 等）时 +1，
+  录屏缓冲区收到新帧（`OnImageAvailable` 回调，不取图、不转换）时 +1。所以它是**变化令牌，
+  不是帧计数**：一帧新画面可能让序号 +1 或 +2，只能比较是否相等。
+- 录屏虚拟显示器只在屏幕内容变化时产出新帧，因此**序号不变 ⇔ 自记录该序号以来没有新帧**。
+  首帧到达前序号保持启动时的值；旋转 / 折叠调整尺寸时序号额外 +1；停止再重新授权时序号
+  继续递增、不归零。
+- `images.fingerprint` 的 `seq`、OCR 结构化结果的 `frameSeq` 是取图**之前**快照的序号：
+  取图之后才到达的帧会让下一次 `images.frameSeq()` 与之不同，最多多处理一轮，不会漏掉变化。
+  应保存结果里的 `seq` / `frameSeq` 作为基准，而不是在识别前先读 `images.frameSeq()`。
+- 可用回调在主线程派发，主线程繁忙时可能延后一两帧才反映到序号上。
+- 任何画面变化都会推进序号：状态栏时钟、光标闪烁、动画，以及截图时为避开悬浮窗而隐藏 /
+  恢复脚本悬浮层本身。序号相等可以放心跳过；序号变化后仍建议用指纹 + `hammingDistance` 判断关注区域。
+
+```js
+var lastSeq = -1, lastHash = null;
+while (true) {
+  var seq = images.frameSeq();
+  if (seq >= 0 && seq === lastSeq) { sleep(30); continue; }   // 没有新帧
+  var fp = images.fingerprint([{ x: 0, y: 1800, width: 1080, height: 300 }]);
+  if (!fp) { sleep(50); continue; }
+  lastSeq = fp.seq;
+  if (lastHash == null || images.hammingDistance(fp.regions[0], lastHash) > 3) {
+    lastHash = fp.regions[0].hash;
+    var r = ocr.recognizeBlocks({ roi: { x: 0, y: 1800, w: 1080, h: 300 } });
+    // r.frameSeq 为这次 OCR 使用的帧序号
+  }
 }
 ```
 
@@ -961,7 +1001,9 @@ log(result.ok + " steps=" + result.steps);
 
 `blocks` 每项为 `{text, x, y, w, h, left, top, right, bottom, conf?, suspicious?}`，
 其中 `x/y` 是包围盒中心，`left/top/right/bottom` 是四边坐标。`lines` 每项在同样坐标字段外
-额外有 `blockCount`（本行由多少个块合并）。
+额外有 `blockCount`（本行由多少个块合并）。截图来自持续录屏时，`ocr.recognizeBlocksJson()`、
+`ocr.recognizeBlocks(options?)` 与 `ocr.lines(options?)` 的结果额外带 `frameSeq`（语义见
+`images.frameSeq()` 的「帧序号」一节）；来自虚拟屏、无障碍 / Shell 截图时不含该字段。
 
 ```js
 var hit = ocr.find("登录");
