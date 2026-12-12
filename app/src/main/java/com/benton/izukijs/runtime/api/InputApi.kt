@@ -10,6 +10,8 @@ import com.benton.izukijs.controller.GestureStroke
 import com.benton.izukijs.controller.ImeStateProbe
 import com.benton.izukijs.controller.TextInputMethod
 import com.benton.izukijs.controller.record.RecordingSuppression
+import com.benton.izukijs.controller.usb.UsbOtgManager
+import com.benton.izukijs.controller.usb.UsbOtgMotionResult
 import com.benton.izukijs.developer.DeveloperTuning
 import com.benton.izukijs.model.Capability
 import com.benton.izukijs.model.ControlMode
@@ -30,6 +32,8 @@ class InputApi(
     private val controllers: ControllerManager,
     private val logBus: LogBus,
     private val virtualScreen: VirtualScreenManager? = null,
+    private val usbOtg: UsbOtgManager? = null,
+    private val usbClickEnabled: () -> Boolean = { false },
 ) {
 
     private fun gestureController(): DeviceController? =
@@ -42,6 +46,17 @@ class InputApi(
      */
     private fun <T> withoutOverlayOnMainDisplay(block: () -> T): T =
         if (controllers.targetDisplayId != null) block() else OverlayCoordinator.withoutOverlay(block)
+
+    /**
+     * 当前脚本线程的「已请求停止」判断，由 [bindExitCheck] 在脚本线程绑定。
+     * 本对象由脚本与 MCP 共享，按线程隔离，避免某次脚本的停止标记误伤 MCP 调用。
+     */
+    private val runExitCheck = ThreadLocal<() -> Boolean>()
+
+    /** 在脚本线程上调用：之后该线程发起的 USB 长按 / 滑动会在脚本停止时中途取消并抬起。 */
+    internal fun bindExitCheck(check: () -> Boolean) {
+        runExitCheck.set(check)
+    }
 
     /** 连续 back 次数；虚拟屏没有 launcher，连续返回后可能停在空白页，用于给出提示。 */
     private var consecutiveBacks = 0
@@ -58,6 +73,7 @@ class InputApi(
     @JavascriptInterface
     fun click(x: Double, y: Double): Boolean {
         consecutiveBacks = 0
+        if (usbRouted(mainTarget = false)) return usbClick(x, y, mainTarget = false)
         val controller = gestureController()
         val ok = controller?.let {
             withoutOverlayOnMainDisplay { it.click(x.toFloat(), y.toFloat()) }
@@ -69,6 +85,7 @@ class InputApi(
     /** 显式点击主屏；用于虚拟屏目标激活时的 `target=main`。 */
     fun clickOnMainDisplay(x: Double, y: Double): Boolean {
         consecutiveBacks = 0
+        if (usbRouted(mainTarget = true)) return usbClick(x, y, mainTarget = true)
         val controller = mainDisplayController()
         val ok = controller?.let {
             OverlayCoordinator.withoutOverlay { injectOnMainDisplay(it, x.toFloat(), y.toFloat()) }
@@ -77,9 +94,76 @@ class InputApi(
         return ok
     }
 
+    /**
+     * 「仅 USB OTG」是否接管这次输入。USB 板只能触摸主屏：虚拟屏是目标时普通输入
+     * 仍走原有的虚拟屏注入；显式 `target=main`（[mainTarget]）才不受虚拟屏影响。
+     */
+    private fun usbRouted(mainTarget: Boolean): Boolean =
+        usbClickEnabled() && (mainTarget || controllers.targetDisplayId == null)
+
+    internal fun isUsbOtgReady(): Boolean = usbReady(mainTarget = false)
+
+    internal fun isUsbOnly(): Boolean = usbClickEnabled()
+
+    private fun usbReady(mainTarget: Boolean): Boolean = usbRouted(mainTarget) && usbOtg?.canTap() == true
+
+    /** 发送过程中持续成立的条件：仍选中 USB 路由，且当前脚本未请求停止。 */
+    private fun usbStillSelected(mainTarget: Boolean): () -> Boolean {
+        val exitCheck = runExitCheck.get()
+        return { usbRouted(mainTarget) && exitCheck?.invoke() != true }
+    }
+
+    private fun usbClick(x: Double, y: Double, mainTarget: Boolean): Boolean {
+        val ok = if (usbReady(mainTarget)) {
+            val stillSelected = usbStillSelected(mainTarget)
+            OverlayCoordinator.withoutOverlay {
+                usbOtg?.tap(x, y, stillSelected) == true
+            }
+        } else false
+        logBus.debug(if (ok) "USB OTG 点击：板端已发送" else "USB OTG 点击：未确认发送，不回退其他后端")
+        return ok
+    }
+
+    /**
+     * 「仅 USB OTG」开启时的长按 / 滑动：需要声明 DOWN / MOVE / UP 的 v2 固件。
+     * 旧固件、未就绪或失败都返回 false，不用点击模拟，也不回退其他后端。
+     */
+    private fun usbMotion(
+        label: String,
+        mainTarget: Boolean,
+        durationMillis: Double,
+        send: (UsbOtgManager, Long, () -> Boolean) -> UsbOtgMotionResult,
+    ): Boolean {
+        val manager = usbOtg
+        val result = when {
+            !durationMillis.isFinite() || durationMillis < 0 -> UsbOtgMotionResult.INVALID
+            manager == null || !usbReady(mainTarget) -> UsbOtgMotionResult.NOT_READY
+            else -> {
+                val stillSelected = usbStillSelected(mainTarget)
+                OverlayCoordinator.withoutOverlay {
+                    send(manager, durationMillis.toLong(), stillSelected)
+                }
+            }
+        }
+        when (result) {
+            UsbOtgMotionResult.SENT -> logBus.debug("USB OTG $label：板端已发送")
+            UsbOtgMotionResult.UNSUPPORTED_FIRMWARE ->
+                logBus.warn("USB OTG $label：板端固件只支持点击（缺少协议 v2 的 DOWN/MOVE/UP），请更新固件；不回退其他后端")
+            UsbOtgMotionResult.INVALID ->
+                logBus.warn("USB OTG $label：坐标越界或时长无效（0~60000 ms），未发送")
+            UsbOtgMotionResult.BUSY -> logBus.debug("USB OTG $label：另一条 USB 指令执行中，未发送")
+            UsbOtgMotionResult.NOT_READY -> logBus.debug("USB OTG $label：USB 未就绪或非默认竖屏主屏，不回退其他后端")
+            UsbOtgMotionResult.FAILED -> logBus.debug("USB OTG $label：未确认完成或已被停止，已尝试抬起，不回退其他后端")
+        }
+        return result == UsbOtgMotionResult.SENT
+    }
+
     @JavascriptInterface
     fun longClick(x: Double, y: Double, durationMillis: Double): Boolean {
         consecutiveBacks = 0
+        if (usbRouted(mainTarget = false)) {
+            return usbMotion("长按", false, durationMillis) { usb, ms, selected -> usb.press(x, y, ms, selected) }
+        }
         val controller = gestureController()
         val ok = controller?.let {
             withoutOverlayOnMainDisplay {
@@ -95,6 +179,9 @@ class InputApi(
     /** 显式长按主屏；用于虚拟屏目标激活时的 `target=main`。 */
     fun longClickOnMainDisplay(x: Double, y: Double, durationMillis: Double): Boolean {
         consecutiveBacks = 0
+        if (usbRouted(mainTarget = true)) {
+            return usbMotion("长按", true, durationMillis) { usb, ms, selected -> usb.press(x, y, ms, selected) }
+        }
         val controller = mainDisplayController()
         val ok = controller?.let {
             OverlayCoordinator.withoutOverlay {
@@ -126,6 +213,9 @@ class InputApi(
         durationMillis: Double,
     ): Boolean {
         consecutiveBacks = 0
+        if (usbRouted(mainTarget = false)) {
+            return usbMotion("滑动", false, durationMillis) { usb, ms, selected -> usb.swipe(x1, y1, x2, y2, ms, selected) }
+        }
         val controller = gestureController()
         val ok = controller?.let {
             withoutOverlayOnMainDisplay {

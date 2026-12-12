@@ -402,6 +402,11 @@ private fun settingsSearchEntries(
         Icons.Filled.Gamepad,
     ) { onOpenCategory(SettingsCategory.CONTROL) },
     SettingsSearchEntry(
+        stringResource(R.string.ctrl_click_routing_title),
+        stringResource(R.string.ctrl_usb_otg_title),
+        Icons.Filled.Gamepad,
+    ) { onOpenCategory(SettingsCategory.CONTROL) },
+    SettingsSearchEntry(
         stringResource(R.string.ocr_section_title),
         "OCR 识别 在线 本地 recognition online local",
         Icons.Filled.Visibility,
@@ -543,6 +548,7 @@ fun SettingsDetailScreen(
     onOpenSetup: () -> Unit = {},
     onOpenMcp: () -> Unit = {},
     onOpenRemote: () -> Unit = {},
+    onOpenFirmwareFlash: () -> Unit = {},
     onOpenRecordingDetail: (String) -> Unit = {},
     onOpenChannelEditor: (String?) -> Unit = {},
 ) {
@@ -573,6 +579,7 @@ fun SettingsDetailScreen(
             SettingsCategory.DEVELOPER -> DeveloperSettings(
                 onBack = onBack,
                 onOpenRemote = onOpenRemote,
+                onOpenFirmwareFlash = onOpenFirmwareFlash,
             )
             SettingsCategory.ABOUT -> AboutSettings()
             null -> Text(
