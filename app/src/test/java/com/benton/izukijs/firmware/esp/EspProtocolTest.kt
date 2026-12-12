@@ -210,7 +210,8 @@ class EspFirmwareImageTest {
     @Test
     fun validMergedImage() {
         val raw = s3Image(0x10000 + 100)
-        // 0x10000 处放应用镜像头
+        // 0x8000 处放分区表魔数、0x10000 处放应用镜像头
+        raw[0x8000] = 0xAA.toByte(); raw[0x8001] = 0x50
         s3Image(24).copyInto(raw, 0x10000)
         val result = EspFirmwareImage.validate(raw, EspFlashTarget.MERGED_AT_ZERO) as EspFirmwareImage.Result.Ok
         val image = result.image
@@ -233,6 +234,21 @@ class EspFirmwareImageTest {
         assertEquals(EspFirmwareImage.hex(md5), image.md5)
         val sha = java.security.MessageDigest.getInstance("SHA-256").digest(raw)
         assertEquals(EspFirmwareImage.hex(sha), image.sha256)
+    }
+
+    @Test
+    fun rejectsImagesWhoseLayoutDoesNotMatchTarget() {
+        // 单独的应用镜像选了「合并 @0x0」：会覆盖引导程序，必须拒绝。
+        assertEquals(EspFirmwareImage.Reason.NOT_MERGED, reason(s3Image(0x20000), EspFlashTarget.MERGED_AT_ZERO))
+        // 有分区表但 0x10000 没有应用（例如只合并了引导程序 + 分区表）。
+        val noApp = s3Image(0x10000 + 100).also { it[0x8000] = 0xAA.toByte(); it[0x8001] = 0x50 }
+        assertEquals(EspFirmwareImage.Reason.NOT_MERGED, reason(noApp, EspFlashTarget.MERGED_AT_ZERO))
+        // 合并镜像选了「应用 @0x10000」。
+        val merged = s3Image(0x10000 + 100).also {
+            it[0x8000] = 0xAA.toByte(); it[0x8001] = 0x50
+            s3Image(24).copyInto(it, 0x10000)
+        }
+        assertEquals(EspFirmwareImage.Reason.MERGED_AS_APP, reason(merged, EspFlashTarget.APP_AT_0X10000))
     }
 
     private fun reason(raw: ByteArray, target: EspFlashTarget = EspFlashTarget.MERGED_AT_ZERO) =

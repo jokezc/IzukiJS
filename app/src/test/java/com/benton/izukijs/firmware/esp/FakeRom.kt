@@ -21,6 +21,7 @@ class FakeRom(flashSize: Int = 4 * 1024 * 1024) : EspTransport {
     var securityChipId: Long? = 9
     var securityFails = false
     var readRegFails = false
+    val writeRegs = mutableListOf<Triple<Long, Long, Long>>()
     var corruptMd5 = false
     var disconnected = false
     /** 序号 → 剩余回错误状态的次数。 */
@@ -99,6 +100,11 @@ class FakeRom(flashSize: Int = 4 * 1024 * 1024) : EspTransport {
                 if (readRegFails) return respond(op, status = 1, error = 0x05)
                 check(EspRom.u32(data, 0) == EspRom.CHIP_DETECT_MAGIC_REG)
                 respond(op, value = magic)
+            }
+            EspRom.OP_WRITE_REG -> {
+                check(data.size == 16)
+                writeRegs += Triple(EspRom.u32(data, 0), EspRom.u32(data, 4), EspRom.u32(data, 8))
+                respond(op)
             }
             EspRom.OP_SPI_ATTACH -> {
                 check(data.size == 8)

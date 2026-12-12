@@ -1755,7 +1755,6 @@
     <string name="firmware_flash_file_size">Size: %1$d bytes</string>
     <string name="firmware_flash_file_sha256">SHA-256: %1$s</string>
     <string name="firmware_flash_file_flash_size">Flash size in image header: %1$d MB</string>
-    <string name="firmware_flash_no_app_warning">Note: no ESP32-S3 app image header at 0x10000. Make sure this is really a merged image (a bootloader-only image will not run an app).</string>
     <string name="firmware_flash_read_failed">Could not read the file</string>
     <string name="firmware_flash_bad_empty">The file is empty</string>
     <string name="firmware_flash_bad_too_large">The file exceeds the 16 MB limit</string>
@@ -1764,6 +1763,8 @@
     <string name="firmware_flash_bad_chip">Image targets %1$s, not ESP32-S3</string>
     <string name="firmware_flash_bad_flash_size">Invalid flash size field in image header</string>
     <string name="firmware_flash_bad_exceeds">Write range exceeds the flash size declared by the image (%1$s)</string>
+    <string name="firmware_flash_bad_not_merged">Not a merged image: no partition table at 0x8000 or no app at 0x10000. Choose \"App image at 0x10000\" for an app-only image, otherwise the bootloader would be overwritten.</string>
+    <string name="firmware_flash_bad_merged_as_app">This is a merged image (partition table at 0x8000). Choose \"Merged image at 0x0\"; writing it at 0x10000 would corrupt the following partitions.</string>
     <string name="firmware_flash_need_image">Choose an image that passes validation first</string>
     <string name="firmware_flash_device_title">Device</string>
     <string name="firmware_flash_connect">Connect</string>
@@ -1774,7 +1775,7 @@
     <string name="firmware_flash_step1">Step 1: confirm writing to this board</string>
     <string name="firmware_flash_step2">Step 2: start flashing</string>
     <string name="firmware_flash_confirm_title">Confirm flashing</string>
-    <string name="firmware_flash_confirm_message">Write %1$s at offset %2$s (%3$d bytes, SHA-256 %4$s…) and erase %5$s–%6$s. Do not unplug or leave this page while writing. Continue?</string>
+    <string name="firmware_flash_confirm_message">Write %1$s at offset %2$s (%3$d bytes, SHA-256 %4$s…) and erase %5$s–%6$s. A merged image overwrites NVS, so saved Bluetooth pairings and settings are erased. Do not unplug or leave this page while writing. Continue?</string>
     <string name="firmware_flash_confirm_go">Erase and write</string>
     <string name="firmware_flash_busy_back">Flashing in progress, stay on this page until it finishes</string>
     <string name="firmware_flash_stage_idle">Not connected</string>

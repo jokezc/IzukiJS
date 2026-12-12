@@ -50,7 +50,8 @@ class FirmwareFlashViewModel(private val application: Application) : ViewModel()
 
     fun pickFile(uri: Uri) {
         workflow.disarm()
-        _ui.update { it.copy(loading = true) }
+        // 读新文件期间清掉旧镜像，避免旧文件仍可被确认并写入。
+        _ui.update { it.copy(loading = true, file = null) }
         viewModelScope.launch {
             val name = withContext(Dispatchers.IO) { displayName(uri) } ?: uri.lastPathSegment.orEmpty()
             val raw = withContext(Dispatchers.IO) { readCapped(uri) }
@@ -84,9 +85,10 @@ class FirmwareFlashViewModel(private val application: Application) : ViewModel()
         job = viewModelScope.launch { workflow.connect() }
     }
 
-    fun arm(): Boolean = _ui.value.file?.image != null && workflow.arm()
+    fun arm(): Boolean = !_ui.value.loading && _ui.value.file?.image != null && workflow.arm()
 
     fun flash() {
+        if (_ui.value.loading) return
         val image = _ui.value.file?.image ?: return
         if (job?.isActive == true) return
         job = viewModelScope.launch { workflow.flash(image) }
@@ -101,7 +103,9 @@ class FirmwareFlashViewModel(private val application: Application) : ViewModel()
 
     override fun onCleared() {
         workflow.cancel()
-        workflow.reset()
+        // 有任务在 IO 线程上读写时不能在这里关闭连接（会与 bulkTransfer 并发）；
+        // viewModelScope 随后被取消，由 workflow 在阻塞调用返回后自行关闭。
+        if (job?.isActive != true) workflow.reset()
     }
 
     private fun displayName(uri: Uri): String? = runCatching {

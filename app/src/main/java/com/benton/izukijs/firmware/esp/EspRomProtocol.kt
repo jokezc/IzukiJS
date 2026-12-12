@@ -16,6 +16,7 @@ object EspRom {
     const val OP_FLASH_DATA: Int = 0x03
     const val OP_FLASH_END: Int = 0x04
     const val OP_SYNC: Int = 0x08
+    const val OP_WRITE_REG: Int = 0x09
     const val OP_READ_REG: Int = 0x0A
     const val OP_SPI_SET_PARAMS: Int = 0x0B
     const val OP_SPI_ATTACH: Int = 0x0D
@@ -36,6 +37,14 @@ object EspRom {
 
     /** 芯片识别魔数寄存器；ESP32-S3 读到 0x9。 */
     const val CHIP_DETECT_MAGIC_REG: Long = 0x40001000L
+
+    /**
+     * ESP32-S3 的 RTC_CNTL_OPTION1_REG，bit0 = FORCE_DOWNLOAD_BOOT。
+     * 固件用 `usb_persist_restart(RESTART_BOOTLOADER)` 进下载模式时会置位，复位后仍保留；
+     * 不清掉的话 RTS 复位后又回到下载模式（esptool 的 hard_reset 同样先清，见 arduino-esp32#6762）。
+     */
+    const val S3_RTC_CNTL_OPTION1_REG: Long = 0x6000812CL
+    const val S3_FORCE_DOWNLOAD_BOOT_MASK: Long = 0x1L
 
     // ---- 超时（毫秒），与 esptool 默认值一致 ----
     const val DEFAULT_TIMEOUT_MS: Long = 3_000
@@ -81,6 +90,10 @@ object EspRom {
     fun syncRequest(): ByteArray = request(OP_SYNC, SYNC_DATA)
 
     fun readRegRequest(address: Long): ByteArray = request(OP_READ_REG, words(address))
+
+    /** WRITE_REG：地址、值、掩码、写后延时（微秒），各 u32。 */
+    fun writeRegRequest(address: Long, value: Long, mask: Long = 0xFFFFFFFFL, delayUs: Long = 0): ByteArray =
+        request(OP_WRITE_REG, words(address, value, mask, delayUs))
 
     fun securityInfoRequest(): ByteArray = request(OP_GET_SECURITY_INFO)
 

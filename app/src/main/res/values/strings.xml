@@ -1753,7 +1753,6 @@
     <string name="firmware_flash_file_size">大小：%1$d 字节</string>
     <string name="firmware_flash_file_sha256">SHA-256：%1$s</string>
     <string name="firmware_flash_file_flash_size">镜像头声明的 flash 容量：%1$d MB</string>
-    <string name="firmware_flash_no_app_warning">提示：0x10000 处没有 ESP32-S3 应用镜像头，确认这确实是合并镜像（只含引导程序时写入后不会运行应用）。</string>
     <string name="firmware_flash_read_failed">读取文件失败</string>
     <string name="firmware_flash_bad_empty">文件为空</string>
     <string name="firmware_flash_bad_too_large">文件超过 16 MB 上限</string>
@@ -1762,6 +1761,8 @@
     <string name="firmware_flash_bad_chip">镜像目标芯片是 %1$s，不是 ESP32-S3</string>
     <string name="firmware_flash_bad_flash_size">镜像头的 flash 容量字段无效</string>
     <string name="firmware_flash_bad_exceeds">写入范围超出镜像声明的 flash 容量（%1$s）</string>
+    <string name="firmware_flash_bad_not_merged">不是合并镜像：0x8000 处没有分区表或 0x10000 处没有应用。单独的应用固件请选择「应用镜像，写到 0x10000」，否则会覆盖引导程序。</string>
+    <string name="firmware_flash_bad_merged_as_app">这是合并镜像（0x8000 处带分区表），请选择「合并镜像，写到 0x0」；写到 0x10000 会损坏后面的分区。</string>
     <string name="firmware_flash_need_image">请先选择通过校验的镜像</string>
     <string name="firmware_flash_device_title">设备</string>
     <string name="firmware_flash_connect">连接</string>
@@ -1772,7 +1773,7 @@
     <string name="firmware_flash_step1">第一步：确认要写入这块板子</string>
     <string name="firmware_flash_step2">第二步：开始刷写</string>
     <string name="firmware_flash_confirm_title">确认刷写</string>
-    <string name="firmware_flash_confirm_message">将把 %1$s 写入偏移 %2$s（%3$d 字节，SHA-256 %4$s…），并擦除 %5$s–%6$s。写入期间不要拔线或离开本页。继续？</string>
+    <string name="firmware_flash_confirm_message">将把 %1$s 写入偏移 %2$s（%3$d 字节，SHA-256 %4$s…），并擦除 %5$s–%6$s。合并镜像会覆盖 NVS，已保存的蓝牙配对等设置将被清除。写入期间不要拔线或离开本页。继续？</string>
     <string name="firmware_flash_confirm_go">擦除并写入</string>
     <string name="firmware_flash_busy_back">正在刷写，完成前请不要离开本页</string>
     <string name="firmware_flash_stage_idle">未连接</string>

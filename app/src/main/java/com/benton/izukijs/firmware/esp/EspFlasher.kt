@@ -152,6 +152,20 @@ class EspFlasher(private val transport: EspTransport) {
      * 复位回应用：RTS 拉低 EN 再释放，DTR 保持释放（否则 GPIO0 被拉低又进下载模式）。
      * 设备随即断开，这里的 IO 错误不算失败，由调用方忽略。
      */
+    /**
+     * 复位前清掉 FORCE_DOWNLOAD_BOOT，否则经固件 `IZUKI-BOOTLOADER` 进入下载模式的板子
+     * 复位后仍停在 ROM。尽力而为：失败（旧 ROM、已断开）不影响已校验的写入结果。
+     */
+    fun clearForceDownloadBoot(): Boolean = try {
+        command(
+            EspRom.OP_WRITE_REG,
+            EspRom.writeRegRequest(EspRom.S3_RTC_CNTL_OPTION1_REG, 0, EspRom.S3_FORCE_DOWNLOAD_BOOT_MASK),
+        )
+        true
+    } catch (_: EspFlashException) {
+        false
+    }
+
     fun hardReset() {
         transport.setLines(dtr = false, rts = true)
         transport.sleep(100)

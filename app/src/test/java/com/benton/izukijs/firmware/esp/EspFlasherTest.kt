@@ -1,5 +1,6 @@
 package com.benton.izukijs.firmware.esp
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -155,6 +156,18 @@ class EspFlasherTest {
         flasher.connect()
         rom.disconnected = true
         expectKind(EspFlashException.Kind.IO) { flasher.identify() }
+    }
+
+    @Test
+    fun clearsForceDownloadBootBeforeReset() {
+        val rom = FakeRom()
+        val flasher = EspFlasher(rom)
+        flasher.connect()
+        assertTrue(flasher.clearForceDownloadBoot())
+        assertEquals(
+            listOf(Triple(EspRom.S3_RTC_CNTL_OPTION1_REG, 0L, EspRom.S3_FORCE_DOWNLOAD_BOOT_MASK)),
+            rom.writeRegs,
+        )
     }
 
     @Test
@@ -325,6 +338,23 @@ class EspFlashWorkflowTest {
         assertEquals(EspFlashStage.Failed(EspFlashError.CANCELLED), second.stage.value)
         assertFalse(second.flash(image()))
         assertEquals(1, ready.closes)
+    }
+
+    @Test
+    fun cancelledCoroutineStillClosesTransport() = runTest {
+        // 页面销毁时 viewModelScope 被取消：必须关闭 USB 通道，而不是只抛出 CancellationException。
+        val gateway = FakeGateway(FakeRom()).apply { granted = true }
+        val workflow = EspFlashWorkflow(gateway, StandardTestDispatcher(testScheduler))
+        assertTrue(workflow.connect())
+        workflow.arm()
+        // UNDISPATCHED：同步跑到 withContext(io) 挂起处，此时取消即「写入途中页面销毁」。
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { workflow.flash(image()) }
+        assertTrue(workflow.stage.value is EspFlashStage.Writing)
+        job.cancel()
+        advanceUntilIdle()
+        assertTrue(job.isCancelled)
+        assertEquals(1, gateway.closes)
+        assertEquals(EspFlashStage.Failed(EspFlashError.CANCELLED), workflow.stage.value)
     }
 
     @Test

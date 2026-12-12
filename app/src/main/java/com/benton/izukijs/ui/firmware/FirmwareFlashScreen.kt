@@ -191,9 +191,6 @@ private fun ImageCard(
                 Hint(stringResource(R.string.firmware_flash_file_size, image.size))
                 Hint(stringResource(R.string.firmware_flash_file_sha256, image.sha256))
                 Hint(stringResource(R.string.firmware_flash_file_flash_size, image.flashSizeBytes / (1024 * 1024)))
-                if (image.target == EspFlashTarget.MERGED_AT_ZERO && !image.hasAppAt0x10000) {
-                    ErrorText(stringResource(R.string.firmware_flash_no_app_warning))
-                }
             }
             is EspFirmwareImage.Result.Invalid -> ErrorText(invalidText(result))
             null -> Unit
@@ -339,6 +336,8 @@ private fun invalidText(result: EspFirmwareImage.Result.Invalid): String = when 
     EspFirmwareImage.Reason.WRONG_CHIP -> stringResource(R.string.firmware_flash_bad_chip, result.detail)
     EspFirmwareImage.Reason.BAD_FLASH_SIZE -> stringResource(R.string.firmware_flash_bad_flash_size)
     EspFirmwareImage.Reason.EXCEEDS_FLASH -> stringResource(R.string.firmware_flash_bad_exceeds, result.detail)
+    EspFirmwareImage.Reason.NOT_MERGED -> stringResource(R.string.firmware_flash_bad_not_merged)
+    EspFirmwareImage.Reason.MERGED_AS_APP -> stringResource(R.string.firmware_flash_bad_merged_as_app)
 }
 
 @Composable

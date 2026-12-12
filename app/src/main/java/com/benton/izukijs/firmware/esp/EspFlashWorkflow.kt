@@ -80,7 +80,9 @@ class EspFlashWorkflow(
     private val cancelRequested = AtomicBoolean(false)
 
     /** 检测并连接到 ROM，识别芯片后停在 ReadyToConfirm；返回是否可以写入。 */
-    suspend fun connect(): Boolean {
+    suspend fun connect(): Boolean = guarded { connectInner() }
+
+    private suspend fun connectInner(): Boolean {
         closeTransport()
         cancelRequested.set(false)
         _stage.value = EspFlashStage.Detecting
@@ -139,7 +141,9 @@ class EspFlashWorkflow(
     }
 
     /** 第二步确认后写入；未就绪或未 arm 时直接返回 false，不触碰设备。 */
-    suspend fun flash(image: EspFirmwareImage): Boolean {
+    suspend fun flash(image: EspFirmwareImage): Boolean = guarded { flashInner(image) }
+
+    private suspend fun flashInner(image: EspFirmwareImage): Boolean {
         val ready = _stage.value as? EspFlashStage.ReadyToConfirm ?: return false
         if (!ready.armed) return false
         val esp = flasher ?: return fail(EspFlashError.IO, "not connected")
@@ -158,6 +162,7 @@ class EspFlashWorkflow(
             _stage.value = EspFlashStage.Resetting
             val resetSent = withContext(io) {
                 try {
+                    esp.clearForceDownloadBoot()
                     esp.hardReset()
                     true
                 } catch (_: Exception) {
@@ -171,6 +176,23 @@ class EspFlashWorkflow(
         } catch (error: EspFlashException) {
             fail(error)
         }
+    }
+
+    /**
+     * 统一收尾：协程被取消（如页面销毁）时也要关闭 USB 通道，否则连接泄漏、设备一直被占用；
+     * 其他意外异常按 IO 失败处理。`withContext(io)` 会等阻塞块返回后才抛出取消，
+     * 所以这里关闭通道时不会与 IO 线程上的 bulkTransfer 并发。
+     */
+    private suspend fun guarded(block: suspend () -> Boolean): Boolean = try {
+        block()
+    } catch (error: CancellationException) {
+        closeTransport()
+        _stage.value = EspFlashStage.Failed(EspFlashError.CANCELLED)
+        throw error
+    } catch (error: EspFlashException) {
+        fail(error)
+    } catch (error: Exception) {
+        fail(EspFlashError.IO, error.message.orEmpty())
     }
 
     /** 请求取消：检测阶段立即停止，写入阶段在下一块之前停止。 */
@@ -209,8 +231,6 @@ class EspFlashWorkflow(
         flasher = null
         try {
             gateway.close(current)
-        } catch (error: CancellationException) {
-            throw error
         } catch (_: Exception) {
             // 关闭失败不影响状态：设备多半已经断开。
         }

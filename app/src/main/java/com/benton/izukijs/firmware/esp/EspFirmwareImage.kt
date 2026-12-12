@@ -29,7 +29,13 @@ class EspFirmwareImage private constructor(
         data class Invalid(val reason: Reason, val detail: String = "") : Result
     }
 
-    enum class Reason { EMPTY, TOO_LARGE, BAD_MAGIC, HEADER_TOO_SHORT, WRONG_CHIP, BAD_FLASH_SIZE, EXCEEDS_FLASH }
+    enum class Reason {
+        EMPTY, TOO_LARGE, BAD_MAGIC, HEADER_TOO_SHORT, WRONG_CHIP, BAD_FLASH_SIZE, EXCEEDS_FLASH,
+        /** 选了「合并镜像 @0x0」，但 0x8000 没有分区表或 0x10000 没有应用：多半是单独的应用 / 引导程序。 */
+        NOT_MERGED,
+        /** 选了「应用 @0x10000」，但文件在 0x8000 带分区表：这是合并镜像，写到 0x10000 会损坏后续分区。 */
+        MERGED_AS_APP,
+    }
 
     companion object {
         const val MAGIC: Int = 0xE9
@@ -37,6 +43,13 @@ class EspFirmwareImage private constructor(
         const val HEADER_SIZE: Int = 24
         const val CHIP_ID_OFFSET: Int = 12
         const val FLASH_SIZE_OFFSET: Int = 3
+        /** 合并镜像中分区表与应用的固定位置（ESP32-S3 默认布局）。 */
+        const val PARTITION_TABLE_OFFSET: Int = 0x8000
+        const val APP_OFFSET: Int = 0x10000
+
+        /** 分区表首个条目的魔数 `AA 50`。 */
+        fun hasPartitionTableAt(bytes: ByteArray, at: Int = PARTITION_TABLE_OFFSET): Boolean =
+            bytes.size >= at + 2 && (bytes[at].toInt() and 0xFF) == 0xAA && (bytes[at + 1].toInt() and 0xFF) == 0x50
         /** 应用最大 16 MiB，读入内存前先按此上限拒绝。 */
         const val MAX_IMAGE_BYTES: Long = 16L * 1024 * 1024
 
@@ -76,8 +89,18 @@ class EspFirmwareImage private constructor(
             if (target.offset + padded.size > flashSize) {
                 return Result.Invalid(Reason.EXCEEDS_FLASH, "${target.offset + padded.size} > $flashSize")
             }
-            val appAt = 0x10000
-            val hasApp = target == EspFlashTarget.MERGED_AT_ZERO && headerChipId(raw, appAt) == EspChip.ESP32S3.imageChipId
+            // 引导程序、应用和合并镜像都以 0xE9 + S3 芯片 ID 开头，必须再看布局才能区分，
+            // 否则把单独的应用写到 0x0 会覆盖引导程序，板子要按 BOOT 键才能救回。
+            val hasPartitionTable = hasPartitionTableAt(raw)
+            val hasApp = target == EspFlashTarget.MERGED_AT_ZERO && headerChipId(raw, APP_OFFSET) == EspChip.ESP32S3.imageChipId
+            when (target) {
+                EspFlashTarget.MERGED_AT_ZERO -> if (!hasPartitionTable || !hasApp) {
+                    return Result.Invalid(Reason.NOT_MERGED)
+                }
+                EspFlashTarget.APP_AT_0X10000 -> if (hasPartitionTable) {
+                    return Result.Invalid(Reason.MERGED_AS_APP)
+                }
+            }
             return Result.Ok(
                 EspFirmwareImage(
                     bytes = padded,
