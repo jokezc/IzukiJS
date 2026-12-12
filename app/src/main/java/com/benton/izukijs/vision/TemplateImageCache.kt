@@ -76,6 +76,9 @@ internal object TemplateImageCache {
             }
         }
         val entry = entries[key] ?: run {
+            // 原图只为派生而加载时，派生后不留在缓存里：否则每个带 options 的模板占
+            // 原图 + 预处理 + 粗搜三格，三个模板就挤爆默认 8 格，每轮都要重新读盘、重新预处理。
+            val baseWasCached = entries[path]?.lastModified == modified
             val base = getOrLoad(path, logBus)
             if (base == null) {
                 logBus.warn("$label 模板不存在或无法读取：$path")
@@ -90,6 +93,10 @@ internal object TemplateImageCache {
             if (derived == null || derived.empty() || derived === base.mat) {
                 if (derived != null && derived !== base.mat) runCatching { derived.release() }
                 return Lease(emptyList(), emptyList())
+            }
+            if (!baseWasCached && base.refs == 0 && entries[path] === base) {
+                entries.remove(path)
+                runCatching { base.mat.release() }
             }
             Entry(modified, derived).also { entries[key] = it }
         }
