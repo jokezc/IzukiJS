@@ -33,7 +33,7 @@ object ScriptApiCatalog {
             suggestions = listOf(
                 "log(", "debug(", "warn(", "error(", "toast(", "sleep(",
                 "waitUntil(", "waitUntilGone(", "waitForPackage(", "waitForActivity(",
-                "captureScreen(", "require(", "exit(",
+                "captureScreen(", "require(", "exit(", "performance.now(",
             ),
         ),
         Entry(
@@ -54,7 +54,7 @@ object ScriptApiCatalog {
             kind = Kind.NAMESPACE,
             suggestions = listOf(
                 "width(", "height(", "screenWidth(", "screenHeight(", "rotation(",
-                "model(", "brand(", "androidVersion(", "batteryLevel(",
+                "model(", "brand(", "androidVersion(", "fontScale(", "densityDpi(", "batteryLevel(",
                 "vibrate(", "cancelVibration(",
                 "getMusicVolume(", "setMusicVolume(", "getMusicMaxVolume(",
                 "getNotificationVolume(", "setNotificationVolume(", "getNotificationMaxVolume(",
@@ -133,7 +133,7 @@ object ScriptApiCatalog {
                 "recognize(", "recognizeAll(", "recognizeIn(", "recognizeAllIn(", "compare(",
                 "findImage(", "findAllImages(", "findColor(", "findAllColors(",
                 "findColorRegions(", "findColorRegionsInRaw(", "findColorInRaw(",
-                "saveTemplate(", "available(",
+                "saveTemplate(", "fingerprint(", "hammingDistance(", "frameSeq(", "available(",
             ),
         ),
         Entry(
@@ -192,7 +192,7 @@ object ScriptApiCatalog {
             need = "floaty",
             suggestions = listOf(
                 "available(", "show(", "update(", "close(", "closeAll(",
-                "actions(", "waitAction(", "status(",
+                "actions(", "waitAction(", "status(", "keepVisibleOnCapture(",
             ),
         ),
         Entry(

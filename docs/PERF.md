@@ -65,6 +65,9 @@ gauge log.buffer=200
 | `image.findColor.hit` / `image.findColor.miss` | 找色命中 / 未命中次数 |
 | `image.matchTemplate` / `image.findColorScan` | OpenCV 模板匹配 / 像素扫描耗时 |
 | `overlay.hideWait` | 截图前等待悬浮层隐藏的耗时 |
+| `overlay.mask` | 「截图时保留悬浮窗」模式下在截图上涂黑悬浮层的耗时（不可写位图含一次复制） |
+| `overlay.mask.fallback` / `overlay.mask.copyFailed` | 保留悬浮窗模式下因方向不一致 / 位图不可写而退回「隐藏后重截」的次数 |
+| `overlay.touch.hide` | 保留悬浮窗模式下触摸命中悬浮层、仍需临时隐藏的次数 |
 | `script.run` / `script.succeeded` / `script.failed` / `script.timeout` / `script.stopped` | 窗口内脚本启动与各结束状态次数 |
 | `script.running` | 当前是否有脚本在运行（0 / 1） |
 | `script.prepare` | 脚本启动的参数解析 / 历史记录 / 通知与悬浮窗拉起耗时（后台线程） |

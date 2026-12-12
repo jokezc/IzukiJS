@@ -51,6 +51,7 @@
 | `waitForPackage(packageName, timeoutMs=10000)` | 等待前台包名变为指定值，返回是否在超时前命中（需无障碍或使用情况访问） |
 | `waitForActivity(activity, timeoutMs=10000)` | 等待窗口类名包含指定 Activity 名；尽力而为，部分界面只能拿到视图类名 |
 | `exit()` | 立即结束脚本 |
+| `performance.now()` | 单调毫秒数（带小数），以脚本启动为 0；不受改系统时间或网络校时影响，用于测间隔、往返时延。需要墙上时间仍用 `Date.now()` |
 | `captureScreen(path, source?, options?)` | 截图并存为 PNG；`path` 传 `""` 时存到缓存目录，返回文件路径（失败返回 `null`）；`source` 可为 `auto` / `virtual` / `main`；`options` 支持 `{waitNextFrame, afterFrame, waitStable, stableMs, timeoutMs}` |
 
 ## `console`
@@ -149,6 +150,8 @@ gesture([
 | `device.rotation()` | 当前屏幕旋转：0 / 1 / 2 / 3 对应 0° / 90° / 180° / 270°；横竖屏切换后可用它重算坐标 |
 | `device.model()` / `device.brand()` | 机型 / 品牌 |
 | `device.androidVersion()` | SDK 版本号 |
+| `device.fontScale()` | 系统字体缩放，`1.0` 为默认；按字号匹配文字或模板的脚本可用来校验环境 |
+| `device.densityDpi()` | 主屏像素密度（dpi），取自真实显示指标 |
 | `device.batteryLevel()` | 电量百分比 |
 | `device.vibrate(milliseconds)` / `device.cancelVibration()` | 振动 / 取消振动；无马达或被系统拒绝返回 `false` |
 | `device.getMusicVolume()` / `device.setMusicVolume(v)` / `device.getMusicMaxVolume()` | 媒体音量读写（0..max） |
@@ -335,7 +338,8 @@ emitter.unregister();
 
 需要「悬浮窗」权限；使用 `// @need floaty` 时才会暴露。悬浮窗复用脚本前台服务保活，
 脚本停止或新 run 启动时会自动清理旧窗口。截图 / 触摸注入前会经 `OverlayCoordinator`
-临时隐藏。
+临时隐藏；若在「设置 → 悬浮窗与虚拟屏」开启「截图时保留悬浮窗（不闪烁）」，则截图不再隐藏，
+而是把窗口区域在截图中涂黑（窗口正下方的内容无法识别），触摸只有落在窗口上时才隐藏。
 
 | 方法 | 说明 |
 |---|---|
@@ -346,6 +350,7 @@ emitter.unregister();
 | `floaty.actions(id)` | 取出按钮 / 开关动作队列 |
 | `floaty.waitAction(id, timeoutMs=10000)` | 阻塞等待下一个动作，超时返回 `null` |
 | `floaty.status(id)` | 当前窗口状态 |
+| `floaty.keepVisibleOnCapture()` | 只读：是否开启「截图时保留悬浮窗」，`true` 时截图中窗口区域为黑色 |
 
 内容使用 JSON 描述，不实现 XML / JS 回调。组件：`text` / `button` / `switch` /
 `progress` / `image` / `row` / `column` / `spacer`。
@@ -594,8 +599,11 @@ var code = selector.codegen("text=登录");
 
 | 方法 | 说明 |
 |---|---|
-| `images.findImage(template, threshold=0.8, region?)` | 找图，返回 `{x, y, confidence}` 或 `null`（坐标为模板中心） |
-| `images.findAllImages(template, threshold=0.8, region?, limit=20)` | 找全部匹配，返回数组 |
+| `images.findImage(template, threshold=0.8, region?, options?)` | 找图，返回 `{x, y, confidence}` 或 `null`（坐标为模板中心）；`options` 见下文「找图扩展选项」 |
+| `images.findAllImages(template, threshold=0.8, region?, limit=20, options?)` | 找全部匹配，返回数组；`options` 同上（`coarse` 仅对单结果生效，这里忽略） |
+| `images.fingerprint(regions)` | 截一张图，为每个区域计算 64 位指纹，返回 `{time, width, height, seq, regions:[{x,y,width,height,hash,mean}]}` 或 `null`；`seq` 见「帧序号」 |
+| `images.frameSeq()` | 持续录屏帧序号（不截图、不转换）；截图来源不是持续录屏时返回 `-1`，见「帧序号」 |
+| `images.hammingDistance(a, b)` | 两个指纹（16 位十六进制字符串或带 `hash` 的对象）的不同位数 0..64；格式无效返回 `null` |
 | `images.findColor(color, threshold=4, region?)` | 找色，返回 `{x, y}` 或 `null`，`color` 形如 `"#RRGGBB"` |
 | `images.findAllColors(color, threshold=4, region?, limit=100)` | 找全部同色像素，返回 `[{x,y}]`（按扫描顺序截断到 limit） |
 | `images.findColorRegions(color, threshold=4, options?)` | 按颜色做连通域聚类，返回 `[{x,y,w,h,pixels,cx,cy}]`（按 `pixels` 降序） |
@@ -627,6 +635,96 @@ var code = selector.codegen("text=登录");
 | `images.compare(lhs, rhs, options?)` | 比较两张同尺寸图片，返回 `{score, matched}` |
 
 `region` 为 `{x, y, width, height}`（屏幕像素），省略时搜索整屏。`limit` 上限 200。
+
+### 找图扩展选项
+
+`images.findImage` / `images.findAllImages` 的最后一个参数 `options` 可选；省略时走原有路径，
+行为与旧版本一致。分数始终是 `TM_CCOEFF_NORMED`，与 `threshold` 比较的是全尺寸匹配结果。
+
+| 字段 | 说明 |
+|---|---|
+| `preprocess` | `"raw"`（默认）/ `"gray"` / `"binary"`；屏幕区域与模板做同样的预处理 |
+| `binaryThreshold` | `binary` 的阈值 0..255，默认 128（大于阈值为白） |
+| `baseWidth` | 模板制作时的屏幕短边像素；按「当前截图短边 / baseWidth」缩放模板一次并缓存（缩小 INTER_AREA、放大 INTER_CUBIC） |
+| `coarse` | `true` 时先在 0.75 倍缩小图上粗搜，再只在候选附近按原尺寸复核；模板缩小后短边不足 8 像素时自动走全尺寸 |
+| `coarseMargin` | 粗搜分数允许低于 `threshold` 的幅度，默认 `0.1`；粗搜低于 `threshold - coarseMargin` 直接判未命中 |
+
+缩放 / 预处理后的模板按「路径 + 比例 + 预处理」进入进程级模板缓存，文件修改后自动失效。
+`coarse` 只取粗搜的最佳位置复核：画面中有多个相似目标时，可能返回的不是全尺寸下分数最高的那个。
+
+```js
+// 模板在 1080 短边的手机上截取；先粗搜，命中后全尺寸复核
+var hit = images.findImage("/sdcard/tpl/buy.png", 0.85, { x: 0, y: 1600, width: 1080, height: 700 },
+  { preprocess: "gray", baseWidth: 1080, coarse: true });
+```
+
+### 区域指纹 `images.fingerprint(regions)`
+
+用于「画面没变就跳过 OCR / 找图」。`regions` 为单个或数组形式的 `{x, y, width, height}`；
+部分越界时裁剪到屏幕内，宽高非正或与屏幕无交集时整体返回 `null` 并记录警告。
+
+算法：区域切 8×8 格，每格取 2×2 个子采样点的亮度均值，格子亮度高于全部格子均值 + 4 时该位为 1。
+只读取每个区域 16 条采样行，不复制整张截图、不依赖 OpenCV。纯色背景上的轻微噪声稳定为同一指纹，
+文字 / 按钮变化通常会翻转多位；建议用 `hammingDistance(...) <= 3` 之类的容差判断「未变化」。
+`mean` 为区域平均亮度（0..255），可辅助判断整体变暗 / 变亮；`time` 为截图返回时的毫秒时间戳。
+
+注意：哈希只记录「格子比区域平均亮还是暗」，区域**整体**换色 / 变亮变暗（例如同一文字的按钮由灰变红、
+纯色区域变色）时哈希可能完全不变。判断「未变化」时应同时比较 `mean`，例如
+`hammingDistance(...) <= 3 && Math.abs(mean - lastMean) < 6`。
+
+截图来源是持续录屏时走零拷贝路径：有新帧只把它转换一次并直接作为缓存帧，没有新帧时直接在
+缓存帧上读采样行，均不再复制整帧；其它来源（虚拟屏、无障碍 / Shell 截图、录制会话进行中）
+回退为普通截图，此时 `seq` 为 `-1`。
+
+```js
+var last = null;
+while (true) {
+  var fp = images.fingerprint([{ x: 0, y: 1800, width: 1080, height: 300 }]);
+  var cur = fp && fp.regions[0];
+  if (cur && (last == null || images.hammingDistance(cur, last) > 3 || Math.abs(cur.mean - last.mean) >= 6)) {
+    last = cur;
+    var r = ocr.find("立即购买");
+    // ...
+  }
+  sleep(50);
+}
+```
+
+### 帧序号 `images.frameSeq()`
+
+用于在指纹 / OCR 之前更便宜地判断「自上次处理以来是否产生过新帧」。语义：
+
+- 仅当截图来源是持续录屏（MediaProjection，且当前目标解析为主屏）时有效，否则返回 `-1`；
+  旋转后的稳定窗口内（虚拟显示器尚未按新尺寸调整）同样返回 `-1`。`-1` 一律按「可能已变化」处理。
+- 序号由两部分相加：任一调用方从录屏取到新帧（`images.*` / `ocr.*` / `captureScreen` 等）时 +1，
+  录屏缓冲区收到新帧（`OnImageAvailable` 回调，不取图、不转换）时 +1。所以它是**变化令牌，
+  不是帧计数**：一帧新画面可能让序号 +1 或 +2，只能比较是否相等。
+- 录屏虚拟显示器只在屏幕内容变化时产出新帧，因此**序号不变 ⇔ 自记录该序号以来没有新帧**。
+  首帧到达前序号保持启动时的值；旋转 / 折叠调整尺寸时序号额外 +1；停止再重新授权时序号
+  继续递增、不归零。
+- `images.fingerprint` 的 `seq`、OCR 结构化结果的 `frameSeq` 是取图**之前**快照的序号：
+  取图之后才到达的帧会让下一次 `images.frameSeq()` 与之不同，最多多处理一轮，不会漏掉变化。
+  应保存结果里的 `seq` / `frameSeq` 作为基准，而不是在识别前先读 `images.frameSeq()`。
+- 可用回调在主线程派发，主线程繁忙时可能延后一两帧才反映到序号上。
+- 任何画面变化都会推进序号：状态栏时钟、光标闪烁、动画，以及截图时为避开悬浮窗而隐藏 /
+  恢复脚本悬浮层本身。序号相等可以放心跳过；序号变化后仍建议用指纹 + `hammingDistance` 判断关注区域。
+
+```js
+var lastSeq = -1, lastHash = null;
+while (true) {
+  var seq = images.frameSeq();
+  if (seq >= 0 && seq === lastSeq) { sleep(30); continue; }   // 没有新帧
+  var fp = images.fingerprint([{ x: 0, y: 1800, width: 1080, height: 300 }]);
+  if (!fp) { sleep(50); continue; }
+  lastSeq = fp.seq;
+  var cur = fp.regions[0];
+  if (lastHash == null || images.hammingDistance(cur, lastHash) > 3 || Math.abs(cur.mean - lastHash.mean) >= 6) {
+    lastHash = cur;
+    var r = ocr.recognizeBlocks({ roi: { x: 0, y: 1800, w: 1080, h: 300 } });
+    // r.frameSeq 为这次 OCR 使用的帧序号
+  }
+}
+```
 
 ### 统一识别 `images.recognize(spec)`
 
@@ -918,7 +1016,9 @@ log(result.ok + " steps=" + result.steps);
 
 `blocks` 每项为 `{text, x, y, w, h, left, top, right, bottom, conf?, suspicious?}`，
 其中 `x/y` 是包围盒中心，`left/top/right/bottom` 是四边坐标。`lines` 每项在同样坐标字段外
-额外有 `blockCount`（本行由多少个块合并）。
+额外有 `blockCount`（本行由多少个块合并）。截图来自持续录屏时，`ocr.recognizeBlocksJson()`、
+`ocr.recognizeBlocks(options?)` 与 `ocr.lines(options?)` 的结果额外带 `frameSeq`（语义见
+`images.frameSeq()` 的「帧序号」一节）；来自虚拟屏、无障碍 / Shell 截图时不含该字段。
 
 ```js
 var hit = ocr.find("登录");

@@ -9,6 +9,8 @@
 
 ### 新增
 
+- 脚本新增 `device.fontScale()` 与 `device.densityDpi()`，便于脚本在启动时校验字体缩放和屏幕密度。
+- 脚本新增 `performance.now()`：基于 `SystemClock.elapsedRealtimeNanos` 的单调毫秒时钟，以脚本启动为 0，不受改系统时间或网络校时影响。
 - 新增「设置 → 调试 → 固件刷写（ESP32-S3，实验）」：通过 USB OTG 以 ROM 下载协议
   （按 esptool 文档自行实现，不加载 stub）给 ESP32-S3 板子写入合并镜像（0x0）或应用镜像
   （0x10000），校验镜像头与芯片 ID、显示 SHA-256，两步确认后擦写并做 MD5 校验；拒绝非
@@ -49,9 +51,23 @@
 - USB OTG 协议 v2：板端新增单触点 `DOWN` / `MOVE` / `UP`（逐条回执、3 秒无指令或主机断开自动抬起），
   握手时以 `IZUKI-CAPS` 声明能力，`TAP` 保持兼容。开启「仅 USB OTG」后 `longClick` / `swipe` 也仅走 USB：
   单在途有界队列、约 40 ms 一步插值、失败即抬起；旧固件返回 `false` 并提示更新，不用点击模拟。
+- 脚本新增 `images.fingerprint(regions)` 与 `images.hammingDistance(a, b)`：一次截图为多个区域计算 64 位稀疏均值哈希，
+  画面未变化时可跳过 OCR / 找图。
+- `images.findImage` / `images.findAllImages` 新增可选 `options`：`preprocess`（raw / gray / binary）、`baseWidth`
+  （按短边比例缩放模板并缓存）与 `coarse`（0.75 倍粗搜后全尺寸复核）；不传时行为不变。
+- 脚本新增 `images.frameSeq()`：持续录屏帧序号（取帧计数 + `OnImageAvailable` 回调计数），不截图即可判断
+  「自上次处理以来是否有新帧」；非持续录屏来源返回 `-1`。`images.fingerprint` 结果新增 `seq`，
+  OCR 结构化结果（`recognizeBlocksJson` / `recognizeBlocks` / `lines`）在截图来自持续录屏时新增 `frameSeq`。
+- `images.fingerprint` 在持续录屏来源下改走零拷贝读帧：新帧只转换一次并直接作为缓存帧，无新帧时直接读缓存帧，
+  不再为每次调用复制整帧（1080×2400 约 10 MB/次）。
 
 ### 变更
 
+- 「设置 → 悬浮窗与虚拟屏 → 悬浮控制条」新增「截图时保留悬浮窗（不闪烁）」开关（默认关闭，
+  纳入配置备份 `runtime.overlayKeepVisible`）：开启后截图不再隐藏日志悬浮条 / 调试面板 /
+  `floaty` 窗口，而是在截图中把悬浮窗区域涂黑后再交给 OCR / 找图等，悬浮窗正下方内容
+  无法识别；点击 / 滑动 / 手势只有命中悬浮窗时才临时隐藏。高频轮询脚本不再闪烁，也不再
+  因隐藏 / 恢复产生额外画面帧。脚本可用 `floaty.keepVisibleOnCapture()` 只读查询。
 - 远程控制页拆分为「概览 / 连接与配对 / 远程授权」三页：概览只保留连接状态、设备身份与
   入口；扫码 / 粘贴 / 局域网发现与手动 `wss` 地址、enroll 令牌集中到连接页，发布版对
   mDNS 发现的明文 `ws://` 直接标注并禁用；授权按能力分组、高危组默认折叠。

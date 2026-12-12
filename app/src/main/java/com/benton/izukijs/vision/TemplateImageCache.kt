@@ -16,6 +16,9 @@ import org.opencv.imgproc.Imgproc
  */
 internal object TemplateImageCache {
 
+    /** 变体键分隔符：文件路径中不会出现 NUL。 */
+    private const val VARIANT_SEPARATOR = "\u0000"
+
     private val lock = Any()
     private val entries = LinkedHashMap<String, Entry>(16, 0.75f, true)
 
@@ -45,6 +48,61 @@ internal object TemplateImageCache {
         }
         trim()
         Lease(mats, leased)
+    }
+
+    /**
+     * 租用模板的派生变体（例如按分辨率缩放 + 灰度 / 二值化后的 Mat），只在首次使用时生成一次。
+     *
+     * 变体与原图共用文件 mtime 校验；[derive] 在缓存锁内执行，返回新分配的 Mat（不得返回入参本身）。
+     * 生成失败时返回空租约，调用方仍需 [release]。
+     */
+    fun acquireVariant(
+        path: String,
+        variant: String,
+        logBus: LogBus,
+        label: String = "模板",
+        derive: (Mat) -> Mat,
+    ): Lease = synchronized(lock) {
+        if (variant.isEmpty()) return acquire(listOf(path), logBus, label)
+        val key = "$path$VARIANT_SEPARATOR$variant"
+        val modified = File(path).lastModified()
+        val stale = entries[key]
+        if (stale != null && stale.lastModified != modified) {
+            entries.remove(key)
+            if (stale.refs == 0) {
+                runCatching { stale.mat.release() }
+            } else {
+                stale.retired = true
+            }
+        }
+        val entry = entries[key] ?: run {
+            // 原图只为派生而加载时，派生后不留在缓存里：否则每个带 options 的模板占
+            // 原图 + 预处理 + 粗搜三格，三个模板就挤爆默认 8 格，每轮都要重新读盘、重新预处理。
+            val baseWasCached = entries[path]?.lastModified == modified
+            val base = getOrLoad(path, logBus)
+            if (base == null) {
+                logBus.warn("$label 模板不存在或无法读取：$path")
+                return Lease(emptyList(), emptyList())
+            }
+            val derived = try {
+                derive(base.mat)
+            } catch (t: Throwable) {
+                logBus.error("$label 模板预处理失败 $path: ${t.message}")
+                null
+            }
+            if (derived == null || derived.empty() || derived === base.mat) {
+                if (derived != null && derived !== base.mat) runCatching { derived.release() }
+                return Lease(emptyList(), emptyList())
+            }
+            if (!baseWasCached && base.refs == 0 && entries[path] === base) {
+                entries.remove(path)
+                runCatching { base.mat.release() }
+            }
+            Entry(modified, derived).also { entries[key] = it }
+        }
+        entry.refs++
+        trim()
+        Lease(listOf(entry.mat), listOf(entry))
     }
 
     fun release(lease: Lease) {
