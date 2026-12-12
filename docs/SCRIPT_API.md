@@ -664,6 +664,10 @@ var hit = images.findImage("/sdcard/tpl/buy.png", 0.85, { x: 0, y: 1600, width: 
 文字 / 按钮变化通常会翻转多位；建议用 `hammingDistance(...) <= 3` 之类的容差判断「未变化」。
 `mean` 为区域平均亮度（0..255），可辅助判断整体变暗 / 变亮；`time` 为截图返回时的毫秒时间戳。
 
+注意：哈希只记录「格子比区域平均亮还是暗」，区域**整体**换色 / 变亮变暗（例如同一文字的按钮由灰变红、
+纯色区域变色）时哈希可能完全不变。判断「未变化」时应同时比较 `mean`，例如
+`hammingDistance(...) <= 3 && Math.abs(mean - lastMean) < 6`。
+
 截图来源是持续录屏时走零拷贝路径：有新帧只把它转换一次并直接作为缓存帧，没有新帧时直接在
 缓存帧上读采样行，均不再复制整帧；其它来源（虚拟屏、无障碍 / Shell 截图、录制会话进行中）
 回退为普通截图，此时 `seq` 为 `-1`。
@@ -672,8 +676,9 @@ var hit = images.findImage("/sdcard/tpl/buy.png", 0.85, { x: 0, y: 1600, width: 
 var last = null;
 while (true) {
   var fp = images.fingerprint([{ x: 0, y: 1800, width: 1080, height: 300 }]);
-  if (fp && (last == null || images.hammingDistance(fp.regions[0], last) > 3)) {
-    last = fp.regions[0].hash;
+  var cur = fp && fp.regions[0];
+  if (cur && (last == null || images.hammingDistance(cur, last) > 3 || Math.abs(cur.mean - last.mean) >= 6)) {
+    last = cur;
     var r = ocr.find("立即购买");
     // ...
   }
@@ -708,8 +713,9 @@ while (true) {
   var fp = images.fingerprint([{ x: 0, y: 1800, width: 1080, height: 300 }]);
   if (!fp) { sleep(50); continue; }
   lastSeq = fp.seq;
-  if (lastHash == null || images.hammingDistance(fp.regions[0], lastHash) > 3) {
-    lastHash = fp.regions[0].hash;
+  var cur = fp.regions[0];
+  if (lastHash == null || images.hammingDistance(cur, lastHash) > 3 || Math.abs(cur.mean - lastHash.mean) >= 6) {
+    lastHash = cur;
     var r = ocr.recognizeBlocks({ roi: { x: 0, y: 1800, w: 1080, h: 300 } });
     // r.frameSeq 为这次 OCR 使用的帧序号
   }
