@@ -135,8 +135,8 @@ class DeviceApiBundle(
                 var seq = FrameSeqTracker.UNAVAILABLE
                 OverlayCoordinator.captureAvoidingOverlay(
                     screenSize = { mainDisplaySize(context) },
-                ) {
-                    val frame = captureMainFrame(fresh)
+                ) { forceFresh ->
+                    val frame = captureMainFrame(fresh || forceFresh)
                     seq = frame?.seq ?: FrameSeqTracker.UNAVAILABLE
                     frame?.bitmap
                 }?.let { CapturedFrame(it, seq) }

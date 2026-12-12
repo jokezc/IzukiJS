@@ -189,13 +189,16 @@ object OverlayCoordinator {
      * 默认模式等同 [withoutOverlay]；[keepVisible] 模式下不隐藏悬浮层，截图返回后把悬浮层
      * 范围涂黑，避免 OCR / 找图读到悬浮窗内容。[screenSize] 返回当前物理屏 `(宽, 高)`，
      * 用于把屏幕坐标换算到（可能缩放过的）位图坐标；无法换算时退回隐藏后重截。
+     *
+     * [capture] 的参数为「必须等新帧」：退回隐藏重截时传 true，否则持续录屏会把刚才那张
+     * 还带着悬浮窗、未涂黑的缓存帧原样返回。
      */
     fun captureAvoidingOverlay(
         screenSize: () -> Pair<Int, Int>?,
-        capture: () -> Bitmap?,
+        capture: (forceFresh: Boolean) -> Bitmap?,
     ): Bitmap? {
-        if (!keepVisible) return withoutOverlay(capture)
-        val bitmap = capture() ?: return null
+        if (!keepVisible) return withoutOverlay { capture(false) }
+        val bitmap = capture(false) ?: return null
         val rects = currentOverlayBounds()
         if (rects.isEmpty()) return bitmap
         val size = screenSize()
@@ -206,7 +209,7 @@ object OverlayCoordinator {
             // 几何不一致（旋转中 / 读不到屏幕尺寸）：无法可靠涂黑，退回隐藏重截。
             PerfMetrics.count("overlay.mask.fallback")
             runCatching { bitmap.recycle() }
-            return withoutOverlay(capture)
+            return withoutOverlay { capture(true) }
         }
         if (mapped.isEmpty()) return bitmap
         return PerfMetrics.measure("overlay.mask") { maskBitmap(bitmap, mapped) }
@@ -214,7 +217,7 @@ object OverlayCoordinator {
                 // 位图无法写入（内存不足等）：同样退回隐藏重截，不把悬浮窗内容交给识别。
                 PerfMetrics.count("overlay.mask.fallback")
                 runCatching { bitmap.recycle() }
-                withoutOverlay(capture)
+                withoutOverlay { capture(true) }
             }
     }
 

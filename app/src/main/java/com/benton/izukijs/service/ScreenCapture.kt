@@ -364,7 +364,8 @@ class ScreenCapture(private val logBus: LogBus) {
 
     private fun cachedCopy(): Bitmap? = synchronized(captureLock) {
         lastFrame?.takeIf { !it.isRecycled }?.let { frame ->
-            runCatching { frame.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+            // 可写副本：保留悬浮窗模式要在上面涂黑，只读副本会被再整帧复制一次（约 10 MB）。
+            runCatching { frame.copy(Bitmap.Config.ARGB_8888, true) }.getOrNull()
         }
     }
 
