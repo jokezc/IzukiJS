@@ -22,6 +22,9 @@ class PermissionsApi(
     private val httpEnabled: () -> Boolean = { false },
     private val virtualScreen: VirtualScreenManager? = null,
     private val runModeProvider: () -> RunMode = { RunMode.FOREGROUND },
+    private val usbOtgReady: () -> Boolean = { false },
+    /** 「仅 USB OTG」是否开启：开启后主屏点击 / 长按 / 滑动只走 USB，不回退其他后端。 */
+    private val usbOnly: () -> Boolean = { false },
 ) {
 
     @JavascriptInterface
@@ -39,6 +42,9 @@ class PermissionsApi(
 
     @JavascriptInterface
     fun hid(): Boolean = ControlMode.HID in controllers.readyModes.value
+
+    @JavascriptInterface
+    fun usbOtg(): Boolean = usbOtgReady()
 
     @JavascriptInterface
     fun overlay(): Boolean = SystemPermissionChecks.canDrawOverlays(context)
@@ -116,12 +122,16 @@ class PermissionsApi(
         if (usesVirtualDisplay()) {
             controllers.controllerFor(Capability.GESTURE) != null
         } else {
-            ControlMode.ACCESSIBILITY in controllers.readyModes.value ||
-                ControlMode.SHIZUKU in controllers.readyModes.value ||
-                ControlMode.ADB in controllers.readyModes.value ||
-                ControlMode.ROOT in controllers.readyModes.value ||
-                ControlMode.HID in controllers.readyModes.value
+            // 仅 USB 时其他后端不会被用来点击，就绪与否只看 USB 板。
+            if (usbOnly()) usbOtg() else existingInputReady()
         }
+
+    private fun existingInputReady(): Boolean =
+        ControlMode.ACCESSIBILITY in controllers.readyModes.value ||
+            ControlMode.SHIZUKU in controllers.readyModes.value ||
+            ControlMode.ADB in controllers.readyModes.value ||
+            ControlMode.ROOT in controllers.readyModes.value ||
+            ControlMode.HID in controllers.readyModes.value
 
     /** 是否有截图来源（无障碍/Shizuku/无线调试/Root 或持续录屏；目标为虚拟屏时为虚拟屏帧源）。 */
     @JavascriptInterface
@@ -129,7 +139,7 @@ class PermissionsApi(
         if (usesVirtualDisplay()) {
             virtualScreen?.canCapture() == true
         } else {
-            screenCapture.isActive || canControl()
+            screenCapture.isActive || existingInputReady()
         }
 
     private fun usesVirtualDisplay(): Boolean =
@@ -143,6 +153,7 @@ class PermissionsApi(
         "adb" to adb(),
         "root" to root(),
         "hid" to hid(),
+        "usbotg" to usbOtg(),
         "overlay" to overlay(),
         "screenCapture" to screenCapture(),
         "notifications" to notifications(),

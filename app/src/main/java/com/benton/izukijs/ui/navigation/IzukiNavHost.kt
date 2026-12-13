@@ -69,6 +69,7 @@ import com.benton.izukijs.ui.common.PageColumn
 import com.benton.izukijs.ui.common.SnackbarController
 import com.benton.izukijs.ui.common.findActivity
 import com.benton.izukijs.ui.editor.EditorScreen
+import com.benton.izukijs.ui.firmware.FirmwareFlashScreen
 import com.benton.izukijs.ui.flow.FlowEditScreen
 import com.benton.izukijs.ui.flow.FlowScreen
 import com.benton.izukijs.ui.hid.HidSetupScreen
@@ -125,6 +126,7 @@ object Routes {
     const val REMOTE = AppRoutes.REMOTE
     const val REMOTE_CONNECTION = "remote/connection"
     const val REMOTE_GRANTS = "remote/grants"
+    const val FIRMWARE_FLASH = "firmware_flash"
     const val VIRTUAL_SCREEN = AppRoutes.VIRTUAL_SCREEN
 
     // 脚本 id 来自文件名，允许 # % 空格等字符；直接拼进路由会被当作 fragment/转义符。
@@ -519,6 +521,7 @@ private fun NavGraphBuilder.settingsGraph(navController: NavHostController) {
                 onOpenSetup = { navController.open(Routes.SETUP) },
                 onOpenMcp = { navController.open(Routes.MCP) },
                 onOpenRemote = { navController.open(Routes.REMOTE) },
+                onOpenFirmwareFlash = { navController.open(Routes.FIRMWARE_FLASH) },
                 onOpenRecordingDetail = { id ->
                     navController.open(Routes.recordingDetail(id))
                 },
@@ -665,6 +668,9 @@ private fun NavGraphBuilder.developerGraph(navController: NavHostController) {
     }
     composable(Routes.REMOTE_GRANTS) {
         RemoteGrantsScreen(onBack = { navController.popBackStack() })
+    }
+    composable(Routes.FIRMWARE_FLASH) {
+        FirmwareFlashScreen(onBack = { navController.popBackStack() })
     }
     composable(Routes.VIRTUAL_SCREEN) {
         VirtualScreenScreen(
