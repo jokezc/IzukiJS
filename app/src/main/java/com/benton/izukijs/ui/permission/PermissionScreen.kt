@@ -99,6 +99,7 @@ fun PermissionScreen(
     val screenCaptureActive by container.screenCapture.active.collectAsStateWithLifecycle()
     val usbOtg = container.control.usbOtg
     val usbOtgStatus by usbOtg.status.collectAsStateWithLifecycle()
+    val usbOtgFirmware by usbOtg.firmwareVersion.collectAsStateWithLifecycle()
     val controllerSettingsRepository = container.controllerSettingsRepository
     val controllerSettings by controllerSettingsRepository.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -227,6 +228,7 @@ fun PermissionScreen(
         screenCaptureActive = screenCaptureActive,
         hidReady = hidReady,
         usbOtgStatus = usbOtgStatus,
+        usbOtgFirmware = usbOtgFirmware,
         usbOtgClick = controllerSettings.usbOtgClick,
         accessibilityReady = accessibilityReady,
         shizukuReady = shizukuReady,

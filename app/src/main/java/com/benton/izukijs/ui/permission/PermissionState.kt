@@ -10,6 +10,8 @@ internal data class PermissionUiState(
     val screenCaptureActive: Boolean = false,
     val hidReady: Boolean = false,
     val usbOtgStatus: UsbOtgStatus = UsbOtgStatus.DISCONNECTED,
+    /** 已连接 USB OTG 板上报的固件版本；未连接或旧固件为 null。 */
+    val usbOtgFirmware: String? = null,
     val usbOtgClick: Boolean = false,
     val accessibilityReady: Boolean = false,
     val shizukuReady: Boolean = false,
