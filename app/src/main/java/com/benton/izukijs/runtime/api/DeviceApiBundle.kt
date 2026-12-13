@@ -8,7 +8,6 @@ import android.view.Display
 import com.benton.izukijs.controller.ControllerManager
 import com.benton.izukijs.controller.accessibility.AccessibilityController
 import com.benton.izukijs.controller.record.RecordingHooks
-import com.benton.izukijs.controller.usb.UsbBoards
 import com.benton.izukijs.developer.DeveloperTuning
 import com.benton.izukijs.model.Capability
 import com.benton.izukijs.ocr.OcrProcessor
@@ -102,7 +101,6 @@ class DeviceApiBundle(
             virtualScreen: VirtualScreenManager? = null,
             isExitRequested: () -> Boolean = { false },
             recordingHooks: RecordingHooks = RecordingHooks(),
-            usbBoards: UsbBoards? = null,
         ): DeviceApiBundle {
             // 主屏一帧：优先持续录屏（带帧序号），失败时回退到可截图的控制后端。
             fun captureMainFrame(fresh: Boolean): CapturedFrame? {
@@ -224,7 +222,7 @@ class DeviceApiBundle(
                 screenshotProvider = screenshotProvider,
                 recordingCaptureProvider = recordingCaptureProvider,
                 captureProvider = captureProvider,
-                inputApi = InputApi(controllers, logBus, virtualScreen, usbBoards),
+                inputApi = InputApi(controllers, logBus, virtualScreen),
                 deviceApi = DeviceApi(context, virtualScreen),
                 appApi = AppApi(context, logBus, shellExec, appListEnabled, virtualScreen, recordingHooks),
                 shellApi = ShellApi(controllers, logBus),
