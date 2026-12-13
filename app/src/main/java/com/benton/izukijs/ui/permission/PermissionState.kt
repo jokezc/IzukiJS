@@ -9,6 +9,8 @@ import com.benton.izukijs.runtime.RuntimeSettings
 internal data class PermissionUiState(
     val screenCaptureActive: Boolean = false,
     val hidReady: Boolean = false,
+    /** 已连接 HID 狗上报的固件版本；未连接或旧固件为 null。 */
+    val hidFirmware: String? = null,
     val usbOtgStatus: UsbOtgStatus = UsbOtgStatus.DISCONNECTED,
     /** 已连接 USB OTG 板上报的固件版本；未连接或旧固件为 null。 */
     val usbOtgFirmware: String? = null,
