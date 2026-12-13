@@ -455,7 +455,7 @@
   接口，DTR/RTS 走 CDC `SET_CONTROL_LINE_STATE`。首轮直接同步，失败后按 esptool 的
   USB-Serial/JTAG 时序（DTR/RTS）复位进下载模式再试。
 - **进入下载模式**：按住 BOOT 再按 RST（或按住 BOOT 插线）；运行支持 `BOOTLOADER` 的 Izuki
-  USB OTG 固件时，也可在其串口发 `IZUKI-BOOTLOADER <nonce>`，板子回 `IZUKI-BOOTLOADER-SENT`
+  USB HID 固件时，也可在其串口发 `IZUKI-BOOTLOADER <nonce>`，板子回 `IZUKI-BOOTLOADER-SENT`
   后自行重启进下载模式。本页本身不发送该命令。
 - **镜像**：通过系统文件选择器选 `.bin`，写入位置二选一：合并镜像写 `0x0`（默认）或应用镜像写
   `0x10000`。校验首字节 `0xE9`、扩展头芯片 ID 为 ESP32-S3（9）、写入范围不超过镜像头声明的
