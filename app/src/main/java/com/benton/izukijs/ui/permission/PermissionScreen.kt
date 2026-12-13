@@ -97,11 +97,9 @@ fun PermissionScreen(
     val container = rememberAppContainer()
     val readyModes by container.controllerManager.effectiveReadyModes.collectAsStateWithLifecycle()
     val screenCaptureActive by container.screenCapture.active.collectAsStateWithLifecycle()
-    val usbOtg = container.control.usbOtg
-    val usbOtgStatus by usbOtg.status.collectAsStateWithLifecycle()
-    val usbOtgFirmware by usbOtg.firmwareVersion.collectAsStateWithLifecycle()
-    val controllerSettingsRepository = container.controllerSettingsRepository
-    val controllerSettings by controllerSettingsRepository.settings.collectAsStateWithLifecycle()
+    val usbBoards = container.control.usbBoards
+    val usbOtgStatus by usbBoards.status.collectAsStateWithLifecycle()
+    val usbOtgFirmware by usbBoards.firmwareVersion.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val resources = LocalResources.current
     val snackbar = LocalSnackbarController.current
@@ -221,7 +219,8 @@ fun PermissionScreen(
 
     // 任一读取 / 操作后端就绪即视为该维度已授权。
     val readReady = screenCaptureActive || accessibilityReady || shizukuReady || adbReady || rootReady
-    val usbOtgReady = controllerSettings.usbOtgClick && usbOtgStatus == UsbOtgStatus.READY
+    // 连上哪块 USB 板就用哪块：板子连着即可操作。
+    val usbOtgReady = usbOtgStatus == UsbOtgStatus.READY
     val operateReady = hidReady || usbOtgReady || accessibilityReady || shizukuReady || adbReady || rootReady
 
     val state = PermissionUiState(
@@ -229,7 +228,6 @@ fun PermissionScreen(
         hidReady = hidReady,
         usbOtgStatus = usbOtgStatus,
         usbOtgFirmware = usbOtgFirmware,
-        usbOtgClick = controllerSettings.usbOtgClick,
         accessibilityReady = accessibilityReady,
         shizukuReady = shizukuReady,
         shizukuRunning = shizukuRunning,
@@ -269,11 +267,8 @@ fun PermissionScreen(
         },
         openHid = onOpenHid,
         revokeHid = { pendingRevoke = RevokeTarget.HID },
-        connectUsbOtg = usbOtg::connect,
-        disconnectUsbOtg = usbOtg::disconnect,
-        setUsbOtgClick = { enabled ->
-            controllerSettingsRepository.save(controllerSettingsRepository.current().copy(usbOtgClick = enabled))
-        },
+        connectUsbOtg = usbBoards::connect,
+        disconnectUsbOtg = usbBoards::disconnect,
         openAccessibilitySettings = {
             openSystemSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         },
