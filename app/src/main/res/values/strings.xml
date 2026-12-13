@@ -625,12 +625,12 @@
     <string name="ctrl_backends_title">控制后端</string>
     <string name="ctrl_backends_desc">关闭后该后端不参与能力协商；已建立的连接（如无障碍服务、Shizuku）本身不受影响。</string>
     <string name="ctrl_open_permissions">前往权限与能力</string>
-    <string name="ctrl_usb_otg_title">USB OTG 点击</string>
+    <string name="ctrl_usb_otg_title">USB HID</string>
     <string name="ctrl_click_routing_title">点击方式</string>
     <string name="ctrl_click_routing_follow">沿用操作优先级</string>
-    <string name="ctrl_click_routing_usb_only">仅 USB OTG</string>
-    <string name="ctrl_usb_otg_enable">仅通过 USB OTG 点击</string>
-    <string name="ctrl_usb_otg_description">默认沿用操作优先级。选择仅 USB OTG 后，坐标点击仅走 USB，不回退；只支持默认方向的竖屏主屏，不支持旋转或虚拟屏。长按、滑动同样仅走 USB，需要声明协议 v2 的板端固件；旧固件返回失败。复杂手势与其他操作不变。</string>
+    <string name="ctrl_click_routing_usb_only">仅 USB HID</string>
+    <string name="ctrl_usb_otg_enable">仅通过 USB HID 操作</string>
+    <string name="ctrl_usb_otg_description">默认沿用操作优先级。选择仅 USB HID 后，坐标点击仅走 USB，不回退；只支持默认方向的竖屏主屏，不支持旋转；目标是虚拟屏时仍走原有的虚拟屏注入。长按、滑动同样仅走 USB，需要声明协议 v2 的板端固件；旧固件返回失败。复杂手势与其他操作不变。</string>
     <string name="ctrl_usb_otg_unsupported">此设备不支持 USB 主机模式</string>
     <string name="ctrl_usb_otg_disconnected">未连接。请插入兼容板并点击连接。</string>
     <string name="ctrl_usb_otg_multiple">检测到多块兼容板，请只保留一块</string>
@@ -642,8 +642,8 @@
     <string name="ctrl_usb_otg_connect">连接 USB</string>
     <string name="ctrl_usb_otg_disconnect">断开 USB</string>
     <string name="ctrl_usb_otg_manage">前往权限与能力连接 USB</string>
-    <string name="perm_usb_otg_description">连接兼容的 USB OTG 板，授权后可由板子发送屏幕坐标点击。</string>
-    <string name="perm_usb_otg_route_hint">USB 连接和点击开关分开：只有打开开关，脚本的坐标点击才走 USB。</string>
+    <string name="perm_usb_otg_description">连接兼容的 USB HID 板，授权后由板子模拟触屏完成点击、长按和滑动。</string>
+    <string name="perm_usb_otg_route_hint">USB 连接和操作开关分开：只有打开开关，脚本的点击、长按、滑动才走 USB。</string>
     <string name="ctrl_usb_otg_target" translatable="false">IZUKIOTGTARGET</string>
     <string name="ctrl_usb_otg_touch_count">Android 收到的板端触摸：%1$d 次</string>
     <string name="run_mode_foreground">前台</string>
@@ -1746,7 +1746,7 @@
     <string name="firmware_flash_warning_title">实验功能，请谨慎</string>
     <string name="firmware_flash_warning_desc">写入会擦除并覆盖板子 flash 对应区域，错误的镜像会让板子无法启动（仍可用 BOOT 键重新进入下载模式恢复）。只支持 ESP32-S3；开启安全下载、flash 加密或安全启动的板子会被拒绝。刷写期间保持亮屏、不要拔线。此功能尚未在真机上验证。</string>
     <string name="firmware_flash_download_mode_title">让板子进入下载模式</string>
-    <string name="firmware_flash_download_mode_desc">用 OTG 线把板子接到手机，然后任选其一：\n1. 按住 BOOT（GPIO0）键，按一下 RST/EN 键，再松开 BOOT；或按住 BOOT 插线。\n2. 板子运行支持 BOOTLOADER 的 Izuki USB OTG 固件（握手 CAPS 含 BOOTLOADER）时，向其串口发送 IZUKI-BOOTLOADER &lt;16 位十六进制 nonce&gt;，收到 IZUKI-BOOTLOADER-SENT 后板子会自行重启进下载模式。\n进入后板子以 USB-Serial/JTAG（303a:1001）出现，点「连接」即可。</string>
+    <string name="firmware_flash_download_mode_desc">用 OTG 线把板子接到手机，然后任选其一：\n1. 按住 BOOT（GPIO0）键，按一下 RST/EN 键，再松开 BOOT；或按住 BOOT 插线。\n2. 板子运行支持 BOOTLOADER 的 Izuki USB HID 固件（握手 CAPS 含 BOOTLOADER）时，向其串口发送 IZUKI-BOOTLOADER &lt;16 位十六进制 nonce&gt;，收到 IZUKI-BOOTLOADER-SENT 后板子会自行重启进下载模式。\n进入后板子以 USB-Serial/JTAG（303a:1001）出现，点「连接」即可。</string>
     <string name="firmware_flash_image_title">固件镜像</string>
     <string name="firmware_flash_target_merged">合并镜像，写到 0x0（默认，*.merged.bin）</string>
     <string name="firmware_flash_target_app">应用镜像，写到 0x10000（*.ino.bin）</string>
