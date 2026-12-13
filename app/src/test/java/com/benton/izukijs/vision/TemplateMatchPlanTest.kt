@@ -22,6 +22,7 @@ class TemplateMatchPlanTest {
         assertEquals(TemplatePreprocess.RAW, TemplatePreprocess.parse(null))
         assertEquals(TemplatePreprocess.RAW, TemplatePreprocess.parse(""))
         assertEquals(TemplatePreprocess.BINARY, TemplatePreprocess.parse(" Binary "))
+        assertEquals(TemplatePreprocess.COLOR, TemplatePreprocess.parse("COLOR"))
         assertNull(TemplatePreprocess.parse("inrange"))
     }
 
@@ -110,5 +111,48 @@ class TemplateMatchPlanTest {
             TemplateMatchPlan.variantKey(1.0, gray),
             TemplateMatchPlan.variantKey(1.0, gray.copy(coarse = true)),
         )
+    }
+
+    @Test
+    fun variantKeyIncludesColorAndTolerance() {
+        val red = TemplateMatchOptions(preprocess = TemplatePreprocess.COLOR, color = 0xFF0000, colorTolerance = 40)
+        assertNotEquals(
+            TemplateMatchPlan.variantKey(1.0, red),
+            TemplateMatchPlan.variantKey(1.0, red.copy(color = 0x00FF00)),
+        )
+        assertNotEquals(
+            TemplateMatchPlan.variantKey(1.0, red),
+            TemplateMatchPlan.variantKey(1.0, red.copy(colorTolerance = 20)),
+        )
+        assertEquals("color:FF0000:40", TemplateMatchPlan.preprocessKey(red))
+        // 非颜色预处理不受 color 字段影响，避免无关字段打散缓存。
+        val gray = TemplateMatchOptions(preprocess = TemplatePreprocess.GRAY)
+        assertEquals(
+            TemplateMatchPlan.variantKey(1.0, gray),
+            TemplateMatchPlan.variantKey(1.0, gray.copy(color = 0x123456, colorTolerance = 3)),
+        )
+    }
+
+    @Test
+    fun constantTemplateDetection() {
+        assertTrue(TemplateMatchPlan.isConstantTemplate(doubleArrayOf(0.0)))
+        // RGBA 纯色模板：四个通道都为 0。
+        assertTrue(TemplateMatchPlan.isConstantTemplate(doubleArrayOf(0.0, 0.0, 0.0, 0.0)))
+        assertTrue(TemplateMatchPlan.isConstantTemplate(doubleArrayOf(Double.NaN)))
+        // alpha 恒定但颜色有变化：不是纯色。
+        assertFalse(TemplateMatchPlan.isConstantTemplate(doubleArrayOf(12.0, 3.0, 0.0, 0.0)))
+        assertFalse(TemplateMatchPlan.isConstantTemplate(doubleArrayOf(0.5)))
+        assertFalse(TemplateMatchPlan.isConstantTemplate(doubleArrayOf()))
+    }
+
+    @Test
+    fun templateMayFitUsesScaledSizeAndBothOrientations() {
+        assertTrue(TemplateMatchPlan.templateMayFit(100, 50, 1.0, 100, 50))
+        assertFalse(TemplateMatchPlan.templateMayFit(101, 50, 1.0, 100, 100))
+        // 缩小后能放下。
+        assertTrue(TemplateMatchPlan.templateMayFit(200, 100, 0.5, 100, 50))
+        // EXIF 旋转可能对调宽高：任一方向放得下就交给解码后检查。
+        assertTrue(TemplateMatchPlan.templateMayFit(50, 100, 1.0, 100, 50))
+        assertFalse(TemplateMatchPlan.templateMayFit(1440, 3200, 1.0, 480, 120))
     }
 }

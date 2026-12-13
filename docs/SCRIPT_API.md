@@ -601,6 +601,7 @@ var code = selector.codegen("text=登录");
 |---|---|
 | `images.findImage(template, threshold=0.8, region?, options?)` | 找图，返回 `{x, y, confidence}` 或 `null`（坐标为模板中心）；`options` 见下文「找图扩展选项」 |
 | `images.findAllImages(template, threshold=0.8, region?, limit=20, options?)` | 找全部匹配，返回数组；`options` 同上（`coarse` 仅对单结果生效，这里忽略） |
+| `images.matchBatch(items, options?)` | 只截一次图匹配多张模板（最多 64 项），返回 `{ok, seq, elapsedMs, width, height, results}`；见下文「批量找图」 |
 | `images.fingerprint(regions)` | 截一张图，为每个区域计算 64 位指纹，返回 `{time, width, height, seq, regions:[{x,y,width,height,hash,mean}]}` 或 `null`；`seq` 见「帧序号」 |
 | `images.frameSeq()` | 持续录屏帧序号（不截图、不转换）；截图来源不是持续录屏时返回 `-1`，见「帧序号」 |
 | `images.hammingDistance(a, b)` | 两个指纹（16 位十六进制字符串或带 `hash` 的对象）的不同位数 0..64；格式无效返回 `null` |
@@ -643,19 +644,117 @@ var code = selector.codegen("text=登录");
 
 | 字段 | 说明 |
 |---|---|
-| `preprocess` | `"raw"`（默认）/ `"gray"` / `"binary"`；屏幕区域与模板做同样的预处理 |
+| `preprocess` | `"raw"`（默认）/ `"gray"` / `"binary"` / `"color"`；屏幕区域与模板做同样的预处理 |
 | `binaryThreshold` | `binary` 的阈值 0..255，默认 128（大于阈值为白） |
+| `color` | `preprocess: "color"` 时必填的目标色：`"#RRGGBB"` / `"0xRRGGBB"` / 整数（8 位十六进制按 `AARRGGBB`，alpha 忽略）；缺失或无法解析时按选项无效处理 |
+| `colorTolerance` | `color` 的每通道容差 0..255，默认 40 |
+| `colorSim` | `color` 的相似度 0..1，换算为容差 `round((1 - colorSim) * 255)`；与 `colorTolerance` 同时给出时以 `colorTolerance` 为准 |
 | `baseWidth` | 模板制作时的屏幕短边像素；按「当前截图短边 / baseWidth」缩放模板一次并缓存（缩小 INTER_AREA、放大 INTER_CUBIC） |
 | `coarse` | `true` 时先在 0.75 倍缩小图上粗搜，再只在候选附近按原尺寸复核；模板缩小后短边不足 8 像素时自动走全尺寸 |
 | `coarseMargin` | 粗搜分数允许低于 `threshold` 的幅度，默认 `0.1`；粗搜低于 `threshold - coarseMargin` 直接判未命中 |
 
-缩放 / 预处理后的模板按「路径 + 比例 + 预处理」进入进程级模板缓存，文件修改后自动失效。
+`color` 与 A01 序点的 inRange 预处理一致：模板与屏幕区域都转成单通道掩码，R / G / B 三个通道都落在
+「目标色 ± 容差」内的像素为 255，否则为 0，再按 `TM_CCOEFF_NORMED` 匹配。适合固定配色的数字 / 文字
+（背景、描边、抗锯齿颜色不同时比灰度 / 二值更稳）。
+
+**纯色模板一律拒绝**（任何 `preprocess`，包括 `raw`）：`TM_CCOEFF_NORMED` 对零方差模板会把整张结果填成 1.0，
+任意位置都「命中」。因此预处理后（例如目标色不在模板中、`colorTolerance: 255`、`binary` 阈值过高 / 过低、
+或模板本身就是纯色块）模板为纯色时，`findImage` 返回 `null`、`findAllImages` 返回 `[]`，并对每张模板警告一次；
+纯色块请改用 `images.findColor`。只有 `coarse` 的缩小模板退化为纯色时自动改走全尺寸匹配。
+纯色的屏幕区域配非纯色模板得分为 0，不会误命中。
+
+选项无效（未知 `preprocess`、`color` 缺失或非法、容差 / 相似度不是数字）时记录警告，`findImage` 返回 `null`、
+`findAllImages` 返回 `[]`。
+
+缩放 / 预处理后的模板按「路径 + 比例 + 预处理（`color` 含目标色与容差）」进入进程级模板缓存，文件修改后自动失效。
 `coarse` 只取粗搜的最佳位置复核：画面中有多个相似目标时，可能返回的不是全尺寸下分数最高的那个。
 
 ```js
 // 模板在 1080 短边的手机上截取；先粗搜，命中后全尺寸复核
 var hit = images.findImage("/sdcard/tpl/buy.png", 0.85, { x: 0, y: 1600, width: 1080, height: 700 },
   { preprocess: "gray", baseWidth: 1080, coarse: true });
+```
+
+```js
+// 倒计时数字是白色：只保留接近白色的像素再匹配，背景渐变不再影响分数
+var hit = images.findImage("/sdcard/tpl/digit7.png", 0.8, { x: 300, y: 900, width: 480, height: 120 },
+  { preprocess: "color", color: "#FFFFFF", colorTolerance: 40 });
+```
+
+### 批量找图 `images.matchBatch(items, options?)`
+
+一次截图（一次位图转 Mat）上依次匹配多张模板，结果顺序与 `items` 一致。用于倒计时数字读取这类
+「同一区域 10 张数字模板」的场景：逐个 `findAllImages` 要截 10 次图，既慢又可能每张模板看到的不是同一帧。
+
+`items` 为数组（单个对象也可），每项：
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 结果里原样返回并保留类型（传数字 `7` 返回数字 `7`，传 `"7"` 返回字符串）；省略时为该项下标（数字 `0`、`1`…） |
+| `path` | 模板路径，必填 |
+| `threshold` | 阈值，默认 `0.8` |
+| `region` | `{x, y, width, height}`（也接受 `w` / `h`），省略时整屏；越界部分裁剪，规则同 `findImage` |
+| `limit` | 最多返回的命中数，默认 `1`，上限同 `findAllImages`（开发者选项「找图/找色最大结果数」） |
+| `preprocess` / `binaryThreshold` / `color` / `colorTolerance` / `colorSim` / `baseWidth` / `coarse` / `coarseMargin` | 同「找图扩展选项」；`coarse` 仅 `limit` 为 1 时生效 |
+
+`options`：`{ path }`，给出图片路径时在该图片上匹配、不截图（便于回放 / 测试，此时 `seq` 为 `-1`）。
+图片文件与模板按同一规则解码：取未预乘 alpha 的 RGB 并视为不透明（与模板的 `imread` 一致），所以带半透明像素的
+PNG 与自身匹配时分数一致；`images.findImageInRaw` 同样如此。实时截图本身是不透明画面，不受影响。
+
+返回：
+
+```js
+{
+  ok: true,
+  seq: 1234,          // 帧序号，语义见「帧序号」；非持续录屏来源或 options.path 时为 -1
+  elapsedMs: 18,      // 截图 + 全部匹配的耗时
+  width: 1080, height: 2400,   // 所用截图尺寸
+  results: [
+    { id: "7", ok: true, matches: [{ x, y, confidence }], best: { x, y, confidence } },
+    { id: "8", ok: true, matches: [], best: { x: 512, y: 960, confidence: 0.41 } },
+    { id: 9, ok: false, reason: "TEMPLATE_MISSING" }
+  ]
+}
+```
+
+- `x` / `y` 为模板中心的整屏坐标；`matches` 只包含 `confidence >= threshold` 的命中（多结果时做 NMS，
+  同 `findAllImages`）。
+- `best` 是匹配矩阵的全局最大值，**低于阈值时也给出**，便于脚本比较最佳 / 次佳模板的分差；分数为
+  NaN（例如颜色过滤后模板或区域为纯色）时为 `null`。`coarse` 粗搜直接拒绝时没有全尺寸分数，`best` 也为 `null`。
+- 单项失败不影响其它项，`reason` 取值：`TEMPLATE_MISSING`（未给 `path` 或文件不存在 / 无法解码）、
+  `REGION_INVALID`、`TEMPLATE_LARGER_THAN_REGION`、`TEMPLATE_CONSTANT`（预处理后模板为纯色，见上文）、
+  `OPTIONS_INVALID`、`MATCH_FAILED`。
+- 整体失败返回 `{ ok: false, reason }`：`ITEMS_INVALID`（不是非空数组 / JSON 无法解析）、`TOO_MANY_ITEMS`
+  （超过 64 项；不会截断，避免结果与 items 错位）、`OPTIONS_INVALID`、`CAPTURE_FAILED`、`IMAGE_UNREADABLE`
+  （`options.path` 读不出）、`OPENCV_UNAVAILABLE`、`STOPPED`（脚本被停止：每项开始前检查停止请求，
+  停止时丢弃已完成的部分结果并释放全部资源）；门面层另有 `UNSUPPORTED`（旧版本原生层没有该方法）、
+  `PARSE_FAILED`。不会抛异常。
+- 同一区域 + 同一预处理（`color` 含目标色与容差）的屏幕预处理只做一次，10 张同区域同预处理的数字模板
+  只预处理那块区域一次。这份帧内缓存有 64 MiB 预算，超出时在两项之间释放最久未用的区域；
+  被释放的区域下次用到时重新预处理，结果不变。截图同样经悬浮层隐藏逻辑，与 `findImage` 一致。
+- 模板仍走进程级模板缓存（开发者选项「模板缓存数量」，默认 8 格）。一批需要的模板条目多于容量时
+  （例如 0–9 十张数字），`matchBatch` 会临时把容量下限抬到本批所需条目数（每个「路径 + 预处理 + baseWidth」
+  一格，单结果 `coarse` 再加一格，最多 128），每次调用续期 60 秒；60 秒内没有再调用就回落到设置值。
+  因此循环读倒计时不会每轮重新读盘 / 预处理。模板缓存另有 128 MiB 的硬性字节上限，临时下限不会突破它：
+  超出时最久未用的模板在租约释放后立即回收，几张整屏大小的模板不会长期占用内存。
+- 模板尚未缓存时先只读图片头：缩放后放不进区域的模板直接返回 `TEMPLATE_LARGER_THAN_REGION`，不解码也不进缓存。
+- 失败项的日志只记下标、字段名与原因码，不记录 `id` 或字段值；`id` 只在结果里原样返回。
+
+```js
+var digits = [];
+for (var d = 0; d <= 9; d++) {
+  digits.push({ id: d, path: "/sdcard/tpl/d" + d + ".png", threshold: 0.8, limit: 4,
+    region: { x: 300, y: 900, w: 480, h: 120 }, preprocess: "color", color: "#FFFFFF" });
+}
+var r = images.matchBatch(digits);
+if (r.ok) {
+  var hits = [];
+  r.results.forEach(function (it) {
+    if (it.ok) it.matches.forEach(function (m) { hits.push({ d: it.id, x: m.x, c: m.confidence }); });
+  });
+  hits.sort(function (a, b) { return a.x - b.x; });
+  log("倒计时 " + hits.map(function (h) { return h.d; }).join("") + " @seq " + r.seq);
+}
 ```
 
 ### 区域指纹 `images.fingerprint(regions)`
